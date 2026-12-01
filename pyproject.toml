@@ -1,0 +1,17 @@
+[project]
+name = "final"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas",
+    "numpy",
+    "matplotlib",
+    "seaborn",
+    "plotnine",
+    "ipykernel",
+    "jupyter>=1.1.1",
+    "pymc>=5.28.5",
+]
+
+[tool.uv]
+package = false

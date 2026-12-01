@@ -1,0 +1,10 @@
+timestamp,steps,distance millimeters,altitude gain millimeters,data source
+2026-09-01T14:20:38Z,0,0,0,Charge 4
+2026-09-01T14:20:39Z,3,0,0,Charge 4
+2026-09-01T14:20:40Z,0,0,0,Charge 4
+2026-09-01T14:20:41Z,2,0,-304,Charge 4
+2026-09-01T14:20:42Z,3,230,0,Charge 4
+2026-09-01T14:20:43Z,1,340,-304,Charge 4
+2026-09-01T14:20:44Z,1,470,609,Charge 4
+2026-09-01T14:20:45Z,0,560,-609,Charge 4
+2026-09-01T14:20:46Z,0,580,304,Charge 4
