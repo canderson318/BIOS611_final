@@ -11,6 +11,7 @@ dependencies = [
     "ipykernel",
     "jupyter>=1.1.1",
     "pymc>=5.28.5",
+    "pyarrow>=26.0.1",
 ]
 
 [tool.uv]
