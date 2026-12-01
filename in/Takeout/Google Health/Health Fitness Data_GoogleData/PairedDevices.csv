@@ -1,2 +1,0 @@
-device_id,wire_id,serial_number,serial_number_alias,device_name,firmware_version,activation_date,enabled,flags,impairment_status,created_timestamp,last_updated_timestamp
-3765712331678416896,414A5CF54530,,,Charge 4,APP48.20001.100.76 BSL48.0.0 PERIPH|BT_RADIO|5.7.209|0 PERIPH|BT_NFC|48.2.25|0 PERIPH|TOUCH|6.3.0|0 PERIPH|GPS|48.0.14|0 ASSETS|1|10692,,false,ENCRYPTED_REQUEST_RECEIVED;ENCRYPTION_ENABLED;HAS_HISTORICAL_ASSOCIATION,,2026-11-03T18:13:34Z,2026-11-03T18:13:34Z
