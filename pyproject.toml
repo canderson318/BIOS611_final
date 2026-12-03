@@ -12,6 +12,10 @@ dependencies = [
     "jupyter>=1.1.1",
     "pymc>=5.28.5",
     "pyarrow>=26.0.1",
+    "tabulate>=0.10.0",
+    "scikit-learn>=1.9.1",
+    "autoimpute>=0.14.1",
+    "pygam>=0.12.0",
 ]
 
 [tool.uv]
