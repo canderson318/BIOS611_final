@@ -14,7 +14,7 @@ import seaborn as sns
 
 from sklearn.base import clone
 from sklearn.pipeline import make_pipeline
-from sklearn.linear_model import LassoLarsCV,LassoLars, LassoCV, Lasso
+from sklearn.linear_model import LassoLarsCV,LassoLars, LassoCV, Lasso, LinearRegression
 from sklearn.preprocessing import StandardScaler
 
 from sklearn.metrics import silhouette_score
@@ -252,28 +252,51 @@ fig.show()
 # ———— Model Sleep score
 # \\\\
 # \\\\
-# X.columns[X.columns.str.contains("sleep")]
+
+X.columns[X.columns.str.contains("sleep")]
+#
+# # Converting Deep Sleep + REM to be decimals for calculation, strip % sign, make float type, and divide by 100
+# sleep_data_final['DEEP SLEEP'] = sleep_data_final['DEEP SLEEP'].str.rstrip('%').astype(float) / 100
+# sleep_data_final['REM SLEEP'] = sleep_data_final['REM SLEEP'].str.rstrip('%').astype(float) / 100
+# sleep_data_final['HEART RATE BELOW RESTING'] = sleep_data_final['HEART RATE BELOW RESTING'].str.rstrip('%').astype(float) / 100
+#
+#
+# # Creating an interaction between (Hours of Sleep & REM Sleep %) and (Hours of Sleep * Deep Sleep %)
+# sleep_data_final['Hours REM Sleep'] = sleep_data_final['HOURS OF SLEEP'] * sleep_data_final['REM SLEEP']
+# sleep_data_final['Hours Deep Sleep'] = sleep_data_final['HOURS OF SLEEP'] * sleep_data_final['DEEP SLEEP']
+# sleep_data_final['Hours HRBR'] = sleep_data_final['HOURS OF SLEEP'] * sleep_data_final['HEART RATE BELOW RESTING']
+# sleep_data_final['Sleep Rate'] = sleep_data_final['HOURS OF SLEEP'] / sleep_data_final['Total Sleep Time']
+#
+# # Sleep Score ~ Hours of Sleep + REM Sleep + Deep Sleep + HRBR + HTBR Hours + REM Hours + Deep Sleep Hours + Total Sleep Time + Sleep Rate + Month
+
+
+
+# Sleep Score ~ Hours + REM% + Deep% + HRBR + Hours*REM + Hours*Deep + Hours*HRBR + Total Sleep Time + Sleep Rate + Month
 y_src = 'sleep_overall_score'
+y_name = y_src
 
-D = X.join(PCs).asfreq('D')                                     # full daily calendar, so missing days become NaN rows
-D = D.loc[:, ~D.T.duplicated()]                       # drop duplicate columns (keeps dtypes)
-D['score_tonight'] = D[y_src].shift(-1)               # tomorrow's logged sleep = tonight's sleep
-D = D.dropna()                                        # drops gaps and the last day
-D = D[PCs.columns.to_list() + ['score_tonight',y_src]]
-D = (D - D.mean()) / D.std()
+F = pd.DataFrame(index=d.index)
+F['hours']       = d['sleep_minutes_asleep'] / 60
+F['rem']         = d['sleep_rem_sleep_percent'] / 100                  # percent -> fraction
+F['deep']        = d['sleep_deep_sleep_minutes'] / d['sleep_minutes_asleep']  # deep share of sleep (no % column in export)
+F['hrbr']        = d['sleep_hr_below_resting_hr']                      # already a fraction
+F['hours_rem']   = F.hours * F.rem
+F['hours_deep']  = F.hours * F.deep
+F['hours_hrbr']  = F.hours * F.hrbr
+F['total_sleep'] = d['sleep_minutes_in_sleep_period'] / 60             # time in bed / sleep period
+F['sleep_rate']  = F.hours / F.total_sleep
+F = F.join(pd.get_dummies(d.index.month, prefix='month', drop_first=True, dtype=float).set_index(d.index))
+F = F.join(pd.get_dummies(d.index.weekday, prefix='dow', drop_first=True, dtype=float).set_index(d.index))
+F[y_name] = d[y_src]
 
-y_name = 'score_tonight'
+D = F.dropna()
+D = D.loc[:, D.nunique() > 1]                         # drop constant columns
+D = (D - D.mean()) / D.std()                          # z-score; intercept ~ 0
+
+sns.pairplot(D)
 y = D[y_name].to_numpy()
 Z = D.drop(columns=[y_name])
-
-# d.columns.sort_values().to_list()
-lasso = LassoCV(alphas = 200, cv=5,eps = 1e-6, max_iter=10_000)
-_ = lasso.fit(Z,y)
-# mses = pd.DataFrame(lasso.mse_path_,pd.Index(lasso.alphas_,name = 'alpha')).reset_index()
-# mses = mses.melt(id_vars = ['alpha'])
-# sns.lineplot(mses, x = 'alpha', y = 'value')
-print("Optimal alpha = ",lasso.alpha_)
-lasso.intercept_
+x_names = Z.columns.to_list()
 
 def block_boot_fit(Z, Y, model, n_boot=300, block=7, seed=123):
     """Moving-block bootstrap: resample runs of `block` consecutive days. Returns (n_boot, 1 + p) [intercept, coefs]."""
@@ -288,51 +311,61 @@ def block_boot_fit(Z, Y, model, n_boot=300, block=7, seed=123):
         out.append(np.r_[m.intercept_, m.coef_])
     return np.array(out)
 
-boot_coef = block_boot_fit(Z, y, Lasso(alpha=lasso.alpha_, max_iter=10_000))
+boot_coef = block_boot_fit(Z, y, LinearRegression())
 params = pd.DataFrame(np.quantile(boot_coef, [.025, .5, .975], axis=0).T,
-                    index=['intercept', *Z.columns], columns=['lo', 'median', 'hi'])
-params['sel_freq'] = (boot_coef != 0).mean(0)
+                    index=['intercept', *x_names], columns=['lo', 'median', 'hi'])
 params['no_cross_zero'] = params.hi.lt(0) | params.lo.gt(0)
-params = params.drop(index='intercept').sort_values('sel_freq', ascending=False)
-top_params = params[params.no_cross_zero].index.to_list()
-params
-M = np.column_stack([np.ones(len(D)), D[top_params].to_numpy()])
-GRAM = M.T @ M
-B = np.linalg.inv(GRAM) @ M.T @ y
-resid = y - M@B
-plt.scatter(np.arange(len(resid)),resid); plt.axhline(0, linestyle = '--', color = 'gray', zorder = 0)
+params = params.drop(index='intercept')
+print(params)
 
-# plt.hist(resid,bins = 15)
+
+# \\\\
+# \\\\
+# ———— manual model
+# \\\\
+# \\\\
+
+M = np.column_stack([np.ones(len(Z)), Z.to_numpy()])
+GRAM = M.T @ M
+B = np.linalg.solve(GRAM, M.T @ y)
+resid = y - M @ B
+fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
+ax[0].scatter(np.arange(len(resid)),resid);
+ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
+ax[1].hist(x = resid, orientation = 'horizontal')
+fig.show()
+
 RSS = (resid**2).sum()
 TSS = np.sum((y - y.mean())**2)
 R2 = 1-(RSS/TSS)
 n,p = len(M), M.shape[1]-1
-# R2_adj = 1- ((1-R2) * (n - 1)) / (n-p-1)
-R2_adj = 1 - (RSS / (n - p - 1)) / (TSS / (n - 1))
-print(n, p, n - p - 1, R2, RSS, TSS)
-print(np.allclose(resid, y - M @ B))
-print(f"R2-adjusted = {R2_adj}")
+df = n - p - 1
+R2_adj = 1 - (RSS / df) / (TSS / (n - 1))
+print(f"R2 = {R2:.3f}, R2-adjusted = {R2_adj:.3f}")
 
-SE = np.sqrt(np.diag(GRAM)/(n-1))
+s2 = RSS / df                                         # residual variance
+cov = s2 * np.linalg.inv(GRAM)                        # Var(B) = s2 (M'M)^-1
+SE = np.sqrt(np.diag(cov))
 t = B / SE
-p_value = stats.t.sf(np.abs(t), df = n-p+1) * 2
+p_value = stats.t.sf(np.abs(t), df=df) * 2
 
-res = pd.DataFrame(dict(var = ['intercept'] + top_params,beta = B,p = p_value,t = t, se = SE))
-res
+res = pd.DataFrame(dict(var = ['intercept'] + x_names, beta = B, se = SE, t = t, p = p_value))
+res['q'] = stats.false_discovery_control(res.p,method = 'bh')
+print(res.to_string(index=False))
 
 
 # bands vs first predictor, other predictors held at their mean
-xn = x_names[0]
+xn = x_names[1]
 xg = np.linspace(D[xn].min(), D[xn].max(), 200)
 Mg = np.column_stack([np.ones_like(xg), xg, *[np.full_like(xg, D[c].mean()) for c in x_names[1:]]])
 yg = Mg @ B
 se_fit = np.sqrt(((Mg @ cov) * Mg).sum(1))
 se_pred = np.sqrt(se_fit**2 + s2)
-t = stats.t.ppf(.975, df)
+tcrit = stats.t.ppf(.975, df)
 
 fig, ax = plt.subplots()
 ax.scatter(D[xn], y, alpha=.5)
 ax.plot(xg, yg, color='C1', label='fit')
 for se, a, lab in [(se_fit, .3, '95% CI (mean)'), (se_pred, .12, '95% prediction')]:
-    ax.fill_between(xg, yg - t * se, yg + t * se, color='C1', alpha=a, label=lab)
+    ax.fill_between(xg, yg - tcrit * se, yg + tcrit * se, color='C1', alpha=a, label=lab)
 ax.set_xlabel(xn); ax.set_ylabel(y_name); ax.legend()

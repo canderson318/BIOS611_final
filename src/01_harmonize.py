@@ -253,7 +253,7 @@ def sleep():
     sl["date"] = sl["sleep_end"].dt.tz_localize(None).dt.normalize()
 
     # scores (one per sleep_id; keep latest)
-    sc = read_hf("UserSleepScores")
+    sc = read_hf("UserSleep")
     if not sc.empty:
         sc["score_time"] = utc(sc["score_time"])
         sc = sc.sort_values("score_time").drop_duplicates("sleep_id", keep="last")
