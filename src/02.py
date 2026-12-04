@@ -13,9 +13,11 @@ from scipy.stats.distributions import levy_gen
 import seaborn as sns
 
 from sklearn.base import clone
+from sklearn.metrics.cluster import homogeneity_completeness_v_measure
 from sklearn.pipeline import make_pipeline
-from sklearn.linear_model import LassoLarsCV,LassoLars, LassoCV, Lasso, LinearRegression
-from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LinearRegression, RidgeCV
+from sklearn.preprocessing import StandardScaler,SplineTransformer
+from sklearn.compose import make_column_transformer
 
 from sklearn.metrics import silhouette_score
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
@@ -284,88 +286,115 @@ F['hours_rem']   = F.hours * F.rem
 F['hours_deep']  = F.hours * F.deep
 F['hours_hrbr']  = F.hours * F.hrbr
 F['total_sleep'] = d['sleep_minutes_in_sleep_period'] / 60             # time in bed / sleep period
+F['hours_exercise']  = d.active_minutes_moderate_max / 60
+F['hr_zone']  = d.hr_zone_vigorous_max_bpm
 F['sleep_rate']  = F.hours / F.total_sleep
 F = F.join(pd.get_dummies(d.index.month, prefix='month', drop_first=True, dtype=float).set_index(d.index))
 F = F.join(pd.get_dummies(d.index.weekday, prefix='dow', drop_first=True, dtype=float).set_index(d.index))
+# F = F.join(pd.DataFrame(dict(month = d.index.month), index = d.index))
+# F = F.join(pd.DataFrame(dict(day = d.index.weekday), index = d.index))
+
 F[y_name] = d[y_src]
 
 D = F.dropna()
 D = D.loc[:, D.nunique() > 1]                         # drop constant columns
 D = (D - D.mean()) / D.std()                          # z-score; intercept ~ 0
+n,p = D.shape
 
-sns.pairplot(D)
+lev = np.diag(D.values @ np.linalg.inv(D.values.T @ D.values) @ D.values.T)
+hi_lev = 2 * (p+1) / n
+plt.plot(np.arange(len(lev)),lev);
+plt.axhline(hi_lev);
+for x,(y,l) in enumerate(zip(lev,D.index)):
+    if y > hi_lev:
+        plt.text(x,y,s = l)
+
+D=D.loc[lev<=hi_lev, :]
+
+# sns.pairplot(D)
+
 y = D[y_name].to_numpy()
 Z = D.drop(columns=[y_name])
 x_names = Z.columns.to_list()
 
-def block_boot_fit(Z, Y, model, n_boot=300, block=7, seed=123):
-    """Moving-block bootstrap: resample runs of `block` consecutive days. Returns (n_boot, 1 + p) [intercept, coefs]."""
-    Z, Y = np.asarray(Z, float), np.asarray(Y, float)
-    rng = np.random.default_rng(seed)
-    n = len(Z)
-    starts = np.arange(n - block + 1)
-    out = []
-    for _ in range(n_boot):
-        idx = np.concatenate([np.arange(s, s + block) for s in rng.choice(starts, -(-n // block))])[:n] # random block choice
-        m = clone(model).fit(Z[idx], Y[idx])
-        out.append(np.r_[m.intercept_, m.coef_])
-    return np.array(out)
+spl = SplineTransformer(n_knots=3, degree=2, include_bias=False)
+gam = make_pipeline(make_column_transformer((spl, x_names)), RidgeCV(scoring = 'r2',alphas=np.logspace(-2, 3, 100)))
 
-boot_coef = block_boot_fit(Z, y, LinearRegression())
-params = pd.DataFrame(np.quantile(boot_coef, [.025, .5, .975], axis=0).T,
-                    index=['intercept', *x_names], columns=['lo', 'median', 'hi'])
-params['no_cross_zero'] = params.hi.lt(0) | params.lo.gt(0)
-params = params.drop(index='intercept')
-print(params)
+_ = gam.fit(Z,y)
+print("R2=",np.round(gam.score(Z,y),2))
 
+def lstsq(X,y,lam):
+    n,p = X.shape
+    X -=X.mean()
+    MM = np.column_stack([np.ones(n), X])
+    GRAM =MM.T@MM
+    S = GRAM / n - 1
+    target = (np.trace(S)/p) * lam * np.eye(p+1) # scale gram by lam proportion of average eigenvalue
+    target[0,0] = 0 # intercept
+    B = np.linalg.solve(GRAM +target,MM.T@y)
+    return MM,B
+def r2(MM,B,y):
+    n,p = len(MM), MM.shape[1]-1
+    y_hat = MM@B
+    resid = y- y_hat
+    RSS = (resid**2).sum()
+    TSS = np.sum((y - y.mean())**2)
+    R2 = 1-(RSS/TSS)
+    n,p = len(MM), MM.shape[1]-1
+    df = n - p - 1
+    R2_adj = 1 - (RSS / df) / (TSS / (n - 1))
+    return R2,R2_adj
 
-# \\\\
-# \\\\
-# ———— manual model
-# \\\\
-# \\\\
+# lams = np.linspace(1e-5,1,100)
+# r2s = np.array([r2(*lstsq(Z,y,lam),y)[0] for lam in lams])
+# betas = np.array([lstsq(Z,y,lam)[1] for lam in lams])
+# plt.plot(lams,betas); plt.show()
+# plt.plot(lams,r2s)
 
-M = np.column_stack([np.ones(len(Z)), Z.to_numpy()])
-GRAM = M.T @ M
-B = np.linalg.solve(GRAM, M.T @ y)
-resid = y - M @ B
+MM,B = lstsq(Z,y,gam.steps[1][1].alpha_)
+print("Least Squares R2 =",r2(MM,B,y)[0].round(2))
+resid_lstsq = y - MM@B
+resid_gam = y - gam.predict(Z)
+
 fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
-ax[0].scatter(np.arange(len(resid)),resid);
+for resid in [resid_gam,resid_lstsq]:
+    p = ax[0].scatter(np.arange(len(resid)),resid, alpha = .7);
+    std = resid.std()
+    mu = resid.mean()
+    ax[0].axhspan(mu+std,mu-std, color =p.get_facecolor()[0] , zorder = 0, alpha = .3);
+    ax[1].hist(x = resid, orientation = 'horizontal', alpha = .4)
 ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
-ax[1].hist(x = resid, orientation = 'horizontal')
-fig.show()
+fig.figure.show()
 
-RSS = (resid**2).sum()
-TSS = np.sum((y - y.mean())**2)
-R2 = 1-(RSS/TSS)
-n,p = len(M), M.shape[1]-1
-df = n - p - 1
-R2_adj = 1 - (RSS / df) / (TSS / (n - 1))
-print(f"R2 = {R2:.3f}, R2-adjusted = {R2_adj:.3f}")
+d = d.drop(columns = 'resid')
+d= d.join(pd.Series(resid_gam,name = 'resid',index = D.index))
 
-s2 = RSS / df                                         # residual variance
-cov = s2 * np.linalg.inv(GRAM)                        # Var(B) = s2 (M'M)^-1
-SE = np.sqrt(np.diag(cov))
-t = B / SE
-p_value = stats.t.sf(np.abs(t), df=df) * 2
+d.select_dtypes('number').corr()[['resid']].join(pd.Series(d.isna().mean(axis = 0),name = 'missing')).sort_values(['missing','resid'],key = np.abs, ascending = [True,False]).dropna().head(40)
 
-res = pd.DataFrame(dict(var = ['intercept'] + x_names, beta = B, se = SE, t = t, p = p_value))
-res['q'] = stats.false_discovery_control(res.p,method = 'bh')
-print(res.to_string(index=False))
+# plot fits
+ct   = gam.steps[0][1]
+spl  = ct.named_transformers_['splinetransformer']
+nb   = spl.n_features_out_ // len(x_names)          # basis cols per feature
+W    = gam.steps[-1][1].coef_.reshape(len(x_names), nb)          # row j = weights for feature j
+
+curves = {}
+for j, name in enumerate(x_names):
+    g = np.linspace(Z[name].min(), Z[name].max(), 100)
+    # evaluate feature j's spline alone (other columns of the input are irrelevant)
+    base = np.tile(Z.mean().to_numpy(), (100, 1))   # every feature at its mean
+    base[:, j] = g                                    # feature j sweeps the grid
+    Bj = spl.transform(base)[:, j*nb:(j+1)*nb]        # only feature j's basis block
+    f  = Bj @ W[j]
+    curves[name] = (g, f - f.mean())                # centered: effect relative to average
 
 
-# bands vs first predictor, other predictors held at their mean
-xn = x_names[1]
-xg = np.linspace(D[xn].min(), D[xn].max(), 200)
-Mg = np.column_stack([np.ones_like(xg), xg, *[np.full_like(xg, D[c].mean()) for c in x_names[1:]]])
-yg = Mg @ B
-se_fit = np.sqrt(((Mg @ cov) * Mg).sum(1))
-se_pred = np.sqrt(se_fit**2 + s2)
-tcrit = stats.t.ppf(.975, df)
-
-fig, ax = plt.subplots()
-ax.scatter(D[xn], y, alpha=.5)
-ax.plot(xg, yg, color='C1', label='fit')
-for se, a, lab in [(se_fit, .3, '95% CI (mean)'), (se_pred, .12, '95% prediction')]:
-    ax.fill_between(xg, yg - tcrit * se, yg + tcrit * se, color='C1', alpha=a, label=lab)
-ax.set_xlabel(xn); ax.set_ylabel(y_name); ax.legend()
+# nm = x_names[0]
+for nm in x_names:
+    g, f   = curves[nm]
+    fj_obs = np.interp(Z[nm], g, f)           # f_j evaluated at observed x
+    fj_obs_cen = fj_obs - fj_obs.mean()           # center over the data, not the grid
+    f_c    = f - fj_obs.mean()
+    plt.figure()
+    plt.plot(Z[nm], fj_obs_cen+resid_gam , 'o', alpha=.6)   # partial residuals
+    plt.plot(g, f_c, label=nm)
+    plt.xlabel(nm); plt.ylabel('partial effect on score (z)'); plt.legend()
