@@ -1,6 +1,11 @@
 {
+    "languages": {
+        "Python": {
+            "language_servers": ["ty", "!basedpyright", "!pyright", "..."],
+        },
+    },
     "lsp": {
-        "pyright": {
+        "ty": {
             "settings": {
                 "python": {
                     "pythonPath": ".venv/bin/python",

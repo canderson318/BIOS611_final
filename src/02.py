@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 import pandas as pd
 import numpy as np
+from operator import attrgetter
+
 from scipy import stats
 from scipy.sparse.linalg import svds
 from scipy.cluster import hierarchy
@@ -9,8 +11,8 @@ from scipy.spatial.distance import squareform
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from scipy.stats.distributions import levy_gen
 import seaborn as sns
+import arviz as az
 
 from sklearn.base import clone
 from sklearn.metrics.cluster import homogeneity_completeness_v_measure
@@ -18,6 +20,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.linear_model import LinearRegression, RidgeCV
 from sklearn.preprocessing import StandardScaler,SplineTransformer
 from sklearn.compose import make_column_transformer
+from sklearn.model_selection import RepeatedKFold
 
 from sklearn.metrics import silhouette_score
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
@@ -27,6 +30,8 @@ ROOT = Path('/Users/canderson/Documents/school/BIOS6011/assignments/final')
 os.chdir(ROOT)
 
 from src.utils.plot_lm import *
+from src.utils.ridge import Ridge
+from src.utils.lasso import Lasso
 
 # \\\
 # \\\
@@ -98,17 +103,17 @@ best_np = ok.loc[ok.p.idxmax()] if len(ok) else None # most columns with n >= p
 # sns.scatterplot(res, x = 't', y = 'info')
 # plot_lm(res['t'],res['info'],method = 'gam',k = 14)
 
-
 T = best_info.t
 X = d_numeric.copy()
 X = X.loc[:,X.isna().mean().lt(T).values]
 sleep_cols = ["sleep_minutes_asleep", "sleep_minutes_awake", "sleep_overall_score", "sleep_duration_score", "sleep_composition_score", "sleep_revitalization_score", "sleep_time_minutes", "sleep_deep_sleep_minutes", "sleep_rem_sleep_percent", "sleep_resting_heart_rate", "sleep_goal_minutes", "sleep_hr_below_resting_hr", "stage_min_asleep", "sleep_start_hour", "sleep_end_hour"]
+# sleep_cols = ['sleep_minutes_in_sleep_period', 'sleep_minutes_after_wake_up', 'sleep_minutes_to_fall_asleep', 'sleep_minutes_asleep', 'sleep_minutes_awake', 'sleep_minutes_longest_awakening', 'sleep_minutes_to_persistent_sleep', 'stage_min_asleep', 'sleep_start_hour', 'sleep_end_hour', 'nap_minutes_asleep',]
+
 X = X.join(d.loc[:, sleep_cols])
 X.isna().mean().pipe(lambda x: x[x>0])
 X = X.T.drop_duplicates().T
 
-
-def mice(Y, m=5, max_iter=25, seed=0):
+def mice(Y, m=5, max_iter=10, seed=0):
     """m imputed copies of Y (chained equations, drawing from the posterior), as a list of DataFrames."""
     out = []
     for i in range(m):
@@ -146,8 +151,7 @@ Vt = Vt[:k_comp,:]
 PCs = pd.DataFrame(U*s,X.index,[f"PC{i}" for i in range(k_comp)])
 
 # PCs = PCs.join(d)
-# PCs.columns.to_list()
-# pcs = (0,4)
+# pcs = (0,1)
 # sns.scatterplot(PCs,x = f'PC{pcs[0]}', y = f'PC{pcs[1]}',hue = 'calories_calories_sum')
 # sns.scatterplot(PCs,x = f'PC{pcs[0]}', y = f'PC{pcs[1]}',hue = 'active_minutes_light_sum')
 # sns.scatterplot(PCs,x = f'PC{pcs[0]}', y = f'PC{pcs[1]}',hue = 'sleep_overall_score')
@@ -255,8 +259,6 @@ fig.show()
 # \\\\
 # \\\\
 
-X.columns[X.columns.str.contains("sleep")]
-#
 # # Converting Deep Sleep + REM to be decimals for calculation, strip % sign, make float type, and divide by 100
 # sleep_data_final['DEEP SLEEP'] = sleep_data_final['DEEP SLEEP'].str.rstrip('%').astype(float) / 100
 # sleep_data_final['REM SLEEP'] = sleep_data_final['REM SLEEP'].str.rstrip('%').astype(float) / 100
@@ -271,45 +273,68 @@ X.columns[X.columns.str.contains("sleep")]
 #
 # # Sleep Score ~ Hours of Sleep + REM Sleep + Deep Sleep + HRBR + HTBR Hours + REM Hours + Deep Sleep Hours + Total Sleep Time + Sleep Rate + Month
 
-
-
-# Sleep Score ~ Hours + REM% + Deep% + HRBR + Hours*REM + Hours*Deep + Hours*HRBR + Total Sleep Time + Sleep Rate + Month
 y_src = 'sleep_overall_score'
 y_name = y_src
 
-F = pd.DataFrame(index=d.index)
-F['hours']       = d['sleep_minutes_asleep'] / 60
-F['rem']         = d['sleep_rem_sleep_percent'] / 100                  # percent -> fraction
-F['deep']        = d['sleep_deep_sleep_minutes'] / d['sleep_minutes_asleep']  # deep share of sleep (no % column in export)
-F['hrbr']        = d['sleep_hr_below_resting_hr']                      # already a fraction
-F['hours_rem']   = F.hours * F.rem
-F['hours_deep']  = F.hours * F.deep
-F['hours_hrbr']  = F.hours * F.hrbr
-F['total_sleep'] = d['sleep_minutes_in_sleep_period'] / 60             # time in bed / sleep period
-F['hours_exercise']  = d.active_minutes_moderate_max / 60
-F['hr_zone']  = d.hr_zone_vigorous_max_bpm
-F['sleep_rate']  = F.hours / F.total_sleep
-F = F.join(pd.get_dummies(d.index.month, prefix='month', drop_first=True, dtype=float).set_index(d.index))
-F = F.join(pd.get_dummies(d.index.weekday, prefix='dow', drop_first=True, dtype=float).set_index(d.index))
-# F = F.join(pd.DataFrame(dict(month = d.index.month), index = d.index))
-# F = F.join(pd.DataFrame(dict(day = d.index.weekday), index = d.index))
+d_freq = d.asfreq('D')                      # full calendar, so a gap is NaN and not a misaligned neighbor
 
-F[y_name] = d[y_src]
+# ——— sleep block: the night that starts tonight (row d+1) → row d
+S = pd.DataFrame(index=d_freq.index)
+S['hours']       = d_freq['sleep_minutes_asleep'] / 60
+S['rem']         = d_freq['sleep_rem_sleep_percent'] / 100
+S['deep']        = d_freq['sleep_deep_sleep_minutes'] / d_freq['sleep_minutes_asleep']
+S['hrbr']        = d_freq['sleep_hr_below_resting_hr']
+S['hours_rem']   = S.hours * S.rem
+S['hours_deep']  = S.hours * S.deep
+S['hours_hrbr']  = S.hours * S.hrbr
+S['total_sleep'] = d_freq['sleep_minutes_in_sleep_period'] / 60
+S['sleep_rate']  = S.hours / S.total_sleep # proportion of duration asleep
+S['sleep_start']  = d.sleep_start_hour
+S['sleep_end']  = d.sleep_end_hour
+S[y_name]        = d_freq[y_src]
+S = S.shift(-1) # tonight's sleep, aligned to today's activity row
 
-D = F.dropna()
+# ——— activity block: today, no shift
+A = pd.DataFrame(index=d_freq.index)
+A['hours_exercise'] = d_freq.active_minutes_moderate_max / 60
+A['hr_zone']        = d_freq.hr_zone_vigorous_max_bpm.std()
+
+A['calories']       = d_freq.calories_calories_max * d_freq.calories_in_heart_rate_zone_peak + d_freq.calories_in_heart_rate_zone_moderate
+A.loc[A.calories.eq(0), 'calories']= A.calories[A.calories.gt(0)].min()
+A['calories'] = np.sqrt(A.calories)
+
+# ——— calendar: the activity day
+# cal = pd.concat([
+#     pd.get_dummies(d_freq.index.month,   prefix='month', drop_first=True, dtype=float),
+#     pd.get_dummies(d_freq.index.weekday, prefix='dow',   drop_first=True, dtype=float),
+# ], axis=1).set_index(d.index)
+cal = pd.DataFrame(index = d.index)
+
+F = pd.concat([S, A, cal], axis=1)
+
+D = F.dropna() # drops the last day (no tonight) and any gap
 D = D.loc[:, D.nunique() > 1]                         # drop constant columns
-D = (D - D.mean()) / D.std()                          # z-score; intercept ~ 0
 n,p = D.shape
 
 lev = np.diag(D.values @ np.linalg.inv(D.values.T @ D.values) @ D.values.T)
 hi_lev = 2 * (p+1) / n
-plt.plot(np.arange(len(lev)),lev);
-plt.axhline(hi_lev);
-for x,(y,l) in enumerate(zip(lev,D.index)):
-    if y > hi_lev:
-        plt.text(x,y,s = l)
+thresh = np.quantile(lev,.975)
 
-D=D.loc[lev<=hi_lev, :]
+plt.figure(figsize = (10,6))
+plt.plot(D.index,lev);
+plt.tick_params(axis='x', labelrotation=45)
+plt.axhline(hi_lev, label = 'Criteria', color = 'darkgray', zorder = 0);
+plt.axhline(thresh, label = '97.5%CI', color = 'black', zorder = 0);
+for i,(y,l) in enumerate(zip(lev,D.index)):
+    if y > hi_lev:
+        plt.text(D.index[i],y,s = l)
+plt.legend()
+plt.tight_layout()
+plt.savefig('out/point_leverage.pdf')
+
+D=D.loc[lev<=thresh, :]
+stdz = lambda x: (x - x.mean()) / x.std(ddof = 0)                          # z-score; intercept ~ 0
+D = stdz(D)
 
 # sns.pairplot(D)
 
@@ -323,37 +348,84 @@ gam = make_pipeline(make_column_transformer((spl, x_names)), RidgeCV(scoring = '
 _ = gam.fit(Z,y)
 print("R2=",np.round(gam.score(Z,y),2))
 
-def lstsq(X,y,lam):
-    n,p = X.shape
-    X -=X.mean()
-    MM = np.column_stack([np.ones(n), X])
-    GRAM =MM.T@MM
-    S = GRAM / n - 1
-    target = (np.trace(S)/p) * lam * np.eye(p+1) # scale gram by lam proportion of average eigenvalue
-    target[0,0] = 0 # intercept
-    B = np.linalg.solve(GRAM +target,MM.T@y)
-    return MM,B
-def r2(MM,B,y):
-    n,p = len(MM), MM.shape[1]-1
-    y_hat = MM@B
-    resid = y- y_hat
-    RSS = (resid**2).sum()
-    TSS = np.sum((y - y.mean())**2)
-    R2 = 1-(RSS/TSS)
-    n,p = len(MM), MM.shape[1]-1
-    df = n - p - 1
-    R2_adj = 1 - (RSS / df) / (TSS / (n - 1))
-    return R2,R2_adj
+lams = np.geomspace(1e-5,1,100)
+cv = RepeatedKFold(n_repeats=20,n_splits=5,random_state=1)
+res = []
+for lam in lams:
+    a_res = []
+    for tr,te in cv.split(Z):
+        mod = Ridge(lam = lam)
+        mod.fit(Z.to_numpy()[tr,:],y[tr])
+        a_res.append(mod.score(Z.to_numpy()[te,:],y[te]))
+    res.append(a_res)
 
-# lams = np.linspace(1e-5,1,100)
-# r2s = np.array([r2(*lstsq(Z,y,lam),y)[0] for lam in lams])
-# betas = np.array([lstsq(Z,y,lam)[1] for lam in lams])
-# plt.plot(lams,betas); plt.show()
-# plt.plot(lams,r2s)
+lam_cv = pd.DataFrame(np.array(res), lams)
+lam_cv_long = lam_cv.reset_index(names = ['lam']).melt(id_vars = 'lam')
+plt.figure(figsize = (10,6))
+sns.lineplot(lam_cv_long, x = 'lam', y = 'value');
+plt.xscale('log')
+lam_cv_summ = lam_cv_long.groupby('lam')['value'].agg(['mean','median', 'std']).sort_values("median", ascending = False)
+print(lam_cv_summ.head(1))
+best_lam = lam_cv_summ.index[0]
+print(f"Best Lambda=",best_lam.round(4))
 
-MM,B = lstsq(Z,y,gam.steps[1][1].alpha_)
-print("Least Squares R2 =",r2(MM,B,y)[0].round(2))
-resid_lstsq = y - MM@B
+# ordinary least square to estimate lambda
+G = np.dot(Z.T,Z)
+H = Z @ np.linalg.solve(G, Z.T)
+intercept,*B = np.linalg.solve(G, np.dot(Z.T,y))
+B = np.array(B)
+y_hat = np.dot(H,y) # same as => intercept + M[:,1:]@B
+resid = y-y_hat
+rss = resid@resid
+n,p = Z.shape
+v = n - np.trace(2*H - np.dot(H.T,H)) # residual df
+s2 = rss / v
+mu = np.trace(G) / p
+lam_est = (p*s2) / (B.T@B)
+lam_class = lam_est / mu
+
+# Ridge shrunk
+assert np.isnan(Z).sum().sum() + np.isnan(y).sum() == 0, 'missing data'
+ridge = Ridge(lam = best_lam)
+_ = ridge.fit(Z,y)
+ridge.ysd_
+b0, B, SE, edf, s2, resid, cov, R2, R2_adj = attrgetter("intercept_", "coef_", "se_", "edf_", "s2_", "resid_","cov_coef_", "R2_", "R2_adj_",)(ridge)
+print("Least Squares R2 =",R2.round(2))
+
+# bootstrap
+def a_boot(model, rng):
+    idx = rng.choice(len(Z),len(Z), replace = True)
+    return model.fit(Z.to_numpy()[idx,:],y[idx]).coef_
+rng = np.random.default_rng(123)
+boot_B = [a_boot(clone(ridge),rng) for _ in range(999)]
+boot_q = np.quantile(boot_B, [0.025,0.975],0).T
+
+B = np.column_stack([ridge.coef_.reshape(-1,1),boot_q])
+B = pd.DataFrame(B,Z.columns,['coef', 'lo', 'hi'])
+B['me']= B.hi - B.lo
+B = B.sort_values("coef", ascending = False)
+
+boot = np.asarray(boot_B)                                   # (n_boot, p)
+names = list(Z.columns)
+dt = az.from_dict({'posterior': {n: boot[None, :, j] for j, n in enumerate(names)}})
+pc = az.plot_ridge(dt, var_names=list(B.index[::-1]), combined=True, ridge_height=1.5,
+                figure_kwargs={'figsize': (15, 0.45 * len(B) + 1.5)})
+ax = pc.viz['edge'][B.index[0]].item().axes
+hdi = az.hdi(dt, prob=0.95)                                 # DataTree; hdi[name] -> [lower, upper]
+for j, n in enumerate(names):
+    y0 = pc.viz['variable_label'][n].item().get_position()[1]   # ridge baseline y
+    lo, hi = hdi[n].values
+    ax.hlines(y0, lo, hi, color='grey', lw=3, zorder=5)              # 95% HDI
+    ax.plot(np.median(boot[:, j]), y0, 'o', color='w', mec='k', zorder=6)  # median
+ax.axvline(0, ls='--', color='grey', alpha=.5, zorder=0)
+ax.set_title('Bootstrapped ridge coefficients (95% HDI)')
+ax.figure.savefig('out/ridge_coef_boot_ridgeline.pdf', bbox_inches='tight')
+
+
+
+
+# plot residuals
+resid_lstsq = resid
 resid_gam = y - gam.predict(Z)
 
 fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
@@ -362,39 +434,27 @@ for resid in [resid_gam,resid_lstsq]:
     std = resid.std()
     mu = resid.mean()
     ax[0].axhspan(mu+std,mu-std, color =p.get_facecolor()[0] , zorder = 0, alpha = .3);
+    ax[0].axhline(mu, linestyle = '-', color = p.get_facecolor()[0], zorder = 0);
     ax[1].hist(x = resid, orientation = 'horizontal', alpha = .4)
 ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
 fig.figure.show()
 
-d = d.drop(columns = 'resid')
-d= d.join(pd.Series(resid_gam,name = 'resid',index = D.index))
+# if 'resid' in d.columns:
+#     d = d.drop(columns = 'resid')
+# d= d.join(pd.Series(resid_lstsq,name = 'resid',index = D.index))
+# d.select_dtypes('number').corr()[['resid']].join(pd.Series(d.isna().mean(axis = 0),name = 'missing')).sort_values(['missing','resid'],key = np.abs, ascending = [True,False]).dropna().head(40)
 
-d.select_dtypes('number').corr()[['resid']].join(pd.Series(d.isna().mean(axis = 0),name = 'missing')).sort_values(['missing','resid'],key = np.abs, ascending = [True,False]).dropna().head(40)
-
-# plot fits
-ct   = gam.steps[0][1]
-spl  = ct.named_transformers_['splinetransformer']
-nb   = spl.n_features_out_ // len(x_names)          # basis cols per feature
-W    = gam.steps[-1][1].coef_.reshape(len(x_names), nb)          # row j = weights for feature j
-
-curves = {}
-for j, name in enumerate(x_names):
-    g = np.linspace(Z[name].min(), Z[name].max(), 100)
-    # evaluate feature j's spline alone (other columns of the input are irrelevant)
-    base = np.tile(Z.mean().to_numpy(), (100, 1))   # every feature at its mean
-    base[:, j] = g                                    # feature j sweeps the grid
-    Bj = spl.transform(base)[:, j*nb:(j+1)*nb]        # only feature j's basis block
-    f  = Bj @ W[j]
-    curves[name] = (g, f - f.mean())                # centered: effect relative to average
-
-
-# nm = x_names[0]
-for nm in x_names:
-    g, f   = curves[nm]
-    fj_obs = np.interp(Z[nm], g, f)           # f_j evaluated at observed x
-    fj_obs_cen = fj_obs - fj_obs.mean()           # center over the data, not the grid
-    f_c    = f - fj_obs.mean()
-    plt.figure()
-    plt.plot(Z[nm], fj_obs_cen+resid_gam , 'o', alpha=.6)   # partial residuals
-    plt.plot(g, f_c, label=nm)
-    plt.xlabel(nm); plt.ylabel('partial effect on score (z)'); plt.legend()
+ridge.p_
+fig,ax = plt.subplots(2,7,figsize = (30,10))
+AX = ax.flatten()
+for j, nm in enumerate(x_names):
+      x  = Z[nm].to_numpy()
+      xm = x.mean()
+      lin = ridge.coef_[j] * (x - xm)                       # linear partial effect at observed x
+      xs = np.array([x.min(), x.max()])
+      AX[j].plot(x, lin + resid_lstsq, 'o', alpha=.5, color='C1', label='linear partial resid')
+      AX[j].plot(xs, ridge.coef_[j] * (xs - xm), color='C1', ls='--', label='linear fit')
+      AX[j].set_xlabel(nm);
+      AX[j].set_ylabel('partial effect on score (z)');
+      AX[j].legend()
+fig.savefig('out/partial_resid_ridge_fit.pdf')
