@@ -13,6 +13,7 @@ class OLS(BaseEstimator, RegressorMixin):
         self.xm_, self.ym_ = X.mean(axis=0), y.mean()
         self.xsd_, self.ysd_ = X.std(axis = 0), y.std(axis = 0)
         self.xsd_[self.xsd_==0] = 1 # constant column, fix to avoid div/0
+
         # center and scale
         Xc, yc = X - self.xm_, y - self.ym_ # center
         Xs, ys = Xc/self.xsd_, yc/self.ysd_ # scale
