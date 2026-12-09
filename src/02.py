@@ -1,25 +1,23 @@
 import os
+import sys
 from pathlib import Path
 import pandas as pd
 import numpy as np
-from operator import attrgetter
 
 from scipy import stats
 from scipy.sparse.linalg import svds
 from scipy.cluster import hierarchy
 from scipy.spatial.distance import squareform
 
+import matplotlib as mpl
+mpl.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
+# from matplotlib.lines import Line2D
 import seaborn as sns
 import arviz as az
 
 from sklearn.base import clone
 from sklearn.metrics.cluster import homogeneity_completeness_v_measure
-from sklearn.pipeline import make_pipeline
-from sklearn.linear_model import LinearRegression, RidgeCV
-from sklearn.preprocessing import StandardScaler,SplineTransformer
-from sklearn.compose import make_column_transformer
 from sklearn.model_selection import RepeatedKFold
 
 from sklearn.metrics import silhouette_score
@@ -28,10 +26,11 @@ from sklearn.impute import IterativeImputer
 
 ROOT = Path('/Users/canderson/Documents/school/BIOS6011/assignments/final')
 os.chdir(ROOT)
-
+sys.path.insert(0, str(ROOT))
 from src.utils.plot_lm import *
 from src.utils.ridge import Ridge
 from src.utils.lasso import Lasso
+from src.utils.ols import OLS
 
 # \\\
 # \\\
@@ -228,7 +227,7 @@ def biplot(Vt, names, s=None, pcs=(0, 1), scl=1.0, top=25, figsize=(15, 15), pad
                     bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=.7), zorder=3)
     if clusters is not None:                        # legend only for clusters actually drawn
         shown = sorted({lab[k] for k in idx if not pd.isna(lab[k])})
-        ax.legend(handles=[Line2D([0], [0], color=cmap_d[c], lw=2, label=f'cluster {c}') for c in shown],
+        ax.legend(handles=[mpl.lines.Line2D([0], [0], color=cmap_d[c], lw=2, label=f'cluster {c}') for c in shown],
                 loc='upper right', fontsize=9, title='feature cluster')
     m = np.abs(L[idx]).max() * (1 + pad)
     ax.set_xlim(-m, m); ax.set_ylim(-m, m)
@@ -291,6 +290,8 @@ S['total_sleep'] = d_freq['sleep_minutes_in_sleep_period'] / 60
 S['sleep_rate']  = S.hours / S.total_sleep # proportion of duration asleep
 S['sleep_start']  = d.sleep_start_hour
 S['sleep_end']  = d.sleep_end_hour
+# S['floors']  = d.floors_floors_max
+# S['stillness']  = d.micro_stillness_frac
 S[y_name]        = d_freq[y_src]
 S = S.shift(-1) # tonight's sleep, aligned to today's activity row
 
@@ -336,125 +337,142 @@ D=D.loc[lev<=thresh, :]
 stdz = lambda x: (x - x.mean()) / x.std(ddof = 0)                          # z-score; intercept ~ 0
 D = stdz(D)
 
-# sns.pairplot(D)
-
 y = D[y_name].to_numpy()
 Z = D.drop(columns=[y_name])
 x_names = Z.columns.to_list()
 
-spl = SplineTransformer(n_knots=3, degree=2, include_bias=False)
-gam = make_pipeline(make_column_transformer((spl, x_names)), RidgeCV(scoring = 'r2',alphas=np.logspace(-2, 3, 100)))
+def lam_cv(model,grid,cv, par,**kwargs):
+    res = []
+    for c in grid:
+        a_res = []
+        for tr,te in cv.split(Z):
+            mod = model(**{par: c},**kwargs)
+            mod.fit(Z.to_numpy()[tr,:],y[tr])
+            a_res.append(mod.score(Z.to_numpy()[te,:],y[te]))
+        res.append(a_res)
+    cv_res = pd.DataFrame(np.array(res), grid)
+    cv_res_long = cv_res.reset_index(names = ['lam']).melt(id_vars = 'lam')
 
-_ = gam.fit(Z,y)
-print("R2=",np.round(gam.score(Z,y),2))
+    plt.figure(figsize = (10,6))
+    sns.lineplot(cv_res_long, x = 'lam', y = 'value');
+    plt.xscale('log')
 
-lams = np.geomspace(1e-5,1,100)
-cv = RepeatedKFold(n_repeats=20,n_splits=5,random_state=1)
-res = []
-for lam in lams:
-    a_res = []
-    for tr,te in cv.split(Z):
-        mod = Ridge(lam = lam)
-        mod.fit(Z.to_numpy()[tr,:],y[tr])
-        a_res.append(mod.score(Z.to_numpy()[te,:],y[te]))
-    res.append(a_res)
+    lam_cv_summ = cv_res_long.groupby('lam')['value'].agg(['mean','median', 'std']).sort_values("median", ascending = False)
+    best_lam = lam_cv_summ.index[0]
+    print(lam_cv_summ.head(1))
+    print(f"Best Lambda=",best_lam.round(4))
+    return best_lam
 
-lam_cv = pd.DataFrame(np.array(res), lams)
-lam_cv_long = lam_cv.reset_index(names = ['lam']).melt(id_vars = 'lam')
-plt.figure(figsize = (10,6))
-sns.lineplot(lam_cv_long, x = 'lam', y = 'value');
-plt.xscale('log')
-lam_cv_summ = lam_cv_long.groupby('lam')['value'].agg(['mean','median', 'std']).sort_values("median", ascending = False)
-print(lam_cv_summ.head(1))
-best_lam = lam_cv_summ.index[0]
-print(f"Best Lambda=",best_lam.round(4))
+# name: (class, penalty parameter, grid, other constructor args)
+specs = {
+    'ridge': (Ridge, 'lam', np.geomspace(1e-5,1,100), {}),
+    'lasso': (Lasso, 'c',   np.geomspace(1,150,100),  dict(max_iter=500, tol=1e-4)),
+    'ols': (OLS, None,  None, {}),
+}
+RESIDS = {}
+FITS = {}
+cv = RepeatedKFold(n_repeats=10,n_splits=5,random_state=1)
 
-# ordinary least square to estimate lambda
-G = np.dot(Z.T,Z)
-H = Z @ np.linalg.solve(G, Z.T)
-intercept,*B = np.linalg.solve(G, np.dot(Z.T,y))
-B = np.array(B)
-y_hat = np.dot(H,y) # same as => intercept + M[:,1:]@B
-resid = y-y_hat
-rss = resid@resid
-n,p = Z.shape
-v = n - np.trace(2*H - np.dot(H.T,H)) # residual df
-s2 = rss / v
-mu = np.trace(G) / p
-lam_est = (p*s2) / (B.T@B)
-lam_class = lam_est / mu
+# name, (model_cls, par, grid, kwargs) = list(specs.items())[2]
+for name, (model_cls, par, grid, kwargs) in specs.items():
 
-# Ridge shrunk
-assert np.isnan(Z).sum().sum() + np.isnan(y).sum() == 0, 'missing data'
-ridge = Ridge(lam = best_lam)
-_ = ridge.fit(Z,y)
-ridge.ysd_
-b0, B, SE, edf, s2, resid, cov, R2, R2_adj = attrgetter("intercept_", "coef_", "se_", "edf_", "s2_", "resid_","cov_coef_", "R2_", "R2_adj_",)(ridge)
-print("Least Squares R2 =",R2.round(2))
+    par_arg =  dict(kwargs)
 
-# bootstrap
-def a_boot(model, rng):
-    idx = rng.choice(len(Z),len(Z), replace = True)
-    return model.fit(Z.to_numpy()[idx,:],y[idx]).coef_
-rng = np.random.default_rng(123)
-boot_B = [a_boot(clone(ridge),rng) for _ in range(999)]
-boot_q = np.quantile(boot_B, [0.025,0.975],0).T
+    if par is not None:
+        par_arg[par] = lam_cv(model_cls, grid, cv, par, **par_arg)
+        plt.title(f'{name} CV R2')
 
-B = np.column_stack([ridge.coef_.reshape(-1,1),boot_q])
-B = pd.DataFrame(B,Z.columns,['coef', 'lo', 'hi'])
-B['me']= B.hi - B.lo
-B = B.sort_values("coef", ascending = False)
+    model = model_cls(**par_arg)
+    _ = model.fit(Z,y)
+    FITS[name] = model
+    b0, B, R2 = model.intercept_, model.coef_, model.score(Z,y)
+    print(f"{name.title()} R2 =",np.round(R2,2))
 
-boot = np.asarray(boot_B)                                   # (n_boot, p)
-names = list(Z.columns)
-dt = az.from_dict({'posterior': {n: boot[None, :, j] for j, n in enumerate(names)}})
-pc = az.plot_ridge(dt, var_names=list(B.index[::-1]), combined=True, ridge_height=1.5,
-                figure_kwargs={'figsize': (15, 0.45 * len(B) + 1.5)})
-ax = pc.viz['edge'][B.index[0]].item().axes
-hdi = az.hdi(dt, prob=0.95)                                 # DataTree; hdi[name] -> [lower, upper]
-for j, n in enumerate(names):
-    y0 = pc.viz['variable_label'][n].item().get_position()[1]   # ridge baseline y
-    lo, hi = hdi[n].values
-    ax.hlines(y0, lo, hi, color='grey', lw=3, zorder=5)              # 95% HDI
-    ax.plot(np.median(boot[:, j]), y0, 'o', color='w', mec='k', zorder=6)  # median
-ax.axvline(0, ls='--', color='grey', alpha=.5, zorder=0)
-ax.set_title('Bootstrapped ridge coefficients (95% HDI)')
-ax.figure.savefig('out/ridge_coef_boot_ridgeline.pdf', bbox_inches='tight')
+    # bootstrap
+    def a_boot(model, rng):
+        idx = rng.choice(len(Z),len(Z), replace = True)
+        return model.fit(Z.to_numpy()[idx,:],y[idx]).coef_
+    rng = np.random.default_rng(123)
+    boot_B = [a_boot(clone(model),rng) for _ in range(999)]
+    boot_q = np.quantile(boot_B, [0.025,0.975],0).T
 
+    B = np.column_stack([model.coef_.reshape(-1,1),boot_q])
+    B = pd.DataFrame(B,Z.columns,['coef', 'lo', 'hi'])
+    B['me']= B.hi - B.lo
+    B = B.sort_values("coef", ascending = False)
 
+    boot = np.asarray(boot_B)                                   # (n_boot, p)
+    boot_med = pd.Series(np.median(boot, axis = 0),Z.columns,)
+    names = list(Z.columns)
+    dt = az.from_dict({'posterior': {n: boot[None, :, j] for j, n in enumerate(names)}})
+    pc = az.plot_ridge(dt, var_names=list(B.index[::-1]), combined=True, ridge_height=1.5,
+                    figure_kwargs={'figsize': (15, 0.45 * len(B) + 1.5)})
+    ax = pc.viz['edge'][B.index[0]].item().axes
+    hdi = az.hdi(dt, prob=0.95)                                 # DataTree; hdi[name] -> [lower, upper]
+    for j, n in enumerate(names):
+        y0 = pc.viz['variable_label'][n].item().get_position()[1]   # ridge baseline y
+        lo, hi = hdi[n].values
+        ax.hlines(y0, lo, hi, color='grey', lw=3, zorder=5)              # 95% HDI
+        ax.plot(np.median(boot_med.values[j]), y0, 'o', color='w', mec='k', zorder=6)  # median
+    ax.axvline(0, ls='--', color='grey', alpha=.5, zorder=0)
+    ax.set_title(f'Bootstrapped {name} coefficients (95% HDI)')
+    ax.figure.savefig(f'out/{name}_coef_boot_ridgeline.pdf', bbox_inches='tight')
 
+    if name == 'lasso':
+        boot_sel = pd.Series((boot!=0).mean(0),Z.columns,)
+        fig,ax = plt.subplots()
+        boot_sel.sort_values(ascending = True).plot.barh(ax = ax)
+        ax.set_title(f"{name.title()} Parameter Selection Frequency ")
+        ax.axvline(0.5, linestyle = '--', color = 'grey', zorder = 0)
+        ax.set_xlim((0,1))
+        fig.tight_layout()
+        fig.savefig(f"out/{name}_selection_frequency.pdf")
 
-# plot residuals
-resid_lstsq = resid
-resid_gam = y - gam.predict(Z)
+    # plot residuals
+    resid = y - model.predict(Z)
+    RESIDS[name] = resid
 
-fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
-for resid in [resid_gam,resid_lstsq]:
+    fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
     p = ax[0].scatter(np.arange(len(resid)),resid, alpha = .7);
     std = resid.std()
     mu = resid.mean()
     ax[0].axhspan(mu+std,mu-std, color =p.get_facecolor()[0] , zorder = 0, alpha = .3);
     ax[0].axhline(mu, linestyle = '-', color = p.get_facecolor()[0], zorder = 0);
     ax[1].hist(x = resid, orientation = 'horizontal', alpha = .4)
-ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
-fig.figure.show()
+    ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
+    fig.figure.savefig(f'out/{name}_residual.pdf')
 
-# if 'resid' in d.columns:
-#     d = d.drop(columns = 'resid')
-# d= d.join(pd.Series(resid_lstsq,name = 'resid',index = D.index))
-# d.select_dtypes('number').corr()[['resid']].join(pd.Series(d.isna().mean(axis = 0),name = 'missing')).sort_values(['missing','resid'],key = np.abs, ascending = [True,False]).dropna().head(40)
+    # d['resid'] = pd.Series(resid, Z.index)
+    # num = d.select_dtypes('number').drop(columns='resid')
+    # resid_corr = pd.DataFrame({
+          # 'rho': num.corrwith(d['resid'], method='spearman'),
+          # 'n':   num[d['resid'].notna()].count(),
+      # }).dropna(subset=['rho']).sort_values('rho', key=np.abs, ascending=False)
+    # print(resid_corr[resid_corr.n.ge(len(Z))].head(10))
 
-ridge.p_
-fig,ax = plt.subplots(2,7,figsize = (30,10))
-AX = ax.flatten()
-for j, nm in enumerate(x_names):
-      x  = Z[nm].to_numpy()
-      xm = x.mean()
-      lin = ridge.coef_[j] * (x - xm)                       # linear partial effect at observed x
-      xs = np.array([x.min(), x.max()])
-      AX[j].plot(x, lin + resid_lstsq, 'o', alpha=.5, color='C1', label='linear partial resid')
-      AX[j].plot(xs, ridge.coef_[j] * (xs - xm), color='C1', ls='--', label='linear fit')
-      AX[j].set_xlabel(nm);
-      AX[j].set_ylabel('partial effect on score (z)');
-      AX[j].legend()
-fig.savefig('out/partial_resid_ridge_fit.pdf')
+
+    fig,ax = plt.subplots(2,7,figsize = (30,10))
+    AX = ax.flatten()
+    for j, nm in enumerate(x_names):
+          x  = Z[nm].to_numpy()
+          xm = x.mean()
+          lin = model.coef_[j] * (x - xm)                       # linear partial effect at observed x
+          xs = np.array([x.min(), x.max()])
+          AX[j].plot(x, lin + resid, 'o', alpha=.5, color='C1', label=f'{name} partial resid')
+          AX[j].plot(xs, model.coef_[j] * (xs - xm), color='C1', ls='--', label=f'{name} fit')
+          AX[j].set_xlabel(nm);
+          AX[j].set_ylabel('partial effect on score (z)');
+          AX[j].legend()
+    fig.savefig(f'out/partial_resid_{name}_fit.pdf')
+
+fig,ax = plt.subplots(1,2, width_ratios = (3,1), figsize = (10,5))
+for k,resid in RESIDS.items():
+    p = ax[0].scatter(np.arange(len(resid)),resid, alpha = .7, label = k);
+    std = resid.std()
+    mu = resid.mean()
+    ax[0].axhspan(mu+std,mu-std, color =p.get_facecolor()[0] , zorder = 0, alpha = .3);
+    ax[0].axhline(mu, linestyle = '-', color = p.get_facecolor()[0], zorder = 0);
+    ax[1].hist(x = resid, orientation = 'horizontal', alpha = .4)
+    ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
+ax[0].legend()
+fig.figure.savefig(f'out/residual.pdf')

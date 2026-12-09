@@ -1,16 +1,17 @@
 from warnings import warn
+from sklearn.exceptions import ConvergenceWarning
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.utils.validation import check_is_fitted, validate_data
 
-
 class Lasso(RegressorMixin, BaseEstimator):
     """Lasso by coordinate descent, minimizing ||y - Xw||^2 + c * ||w||_1."""
 
-    def __init__(self, c=1.0,tol = 1e-6, max_iter=100):
+    def __init__(self, c=1.0,tol = 1e-6, max_iter=100, warn = False):
         self.c = c
         self.tol = tol
         self.max_iter = max_iter
+        self.warn = warn
 
     def fit(self, X, y):
         """Calculate sparse coefficients using coordinate descent"""
@@ -31,23 +32,27 @@ class Lasso(RegressorMixin, BaseEstimator):
         """Coordinate descent on coefficients.
         repeatedly
         """
-        n_features = X.shape[1]
-        w = np.zeros(n_features) # starting values
+        G, Xy = X.T @ X, X.T @ y
+        w = np.zeros(len(G)) # starting values
+        # thresh = self.c / 2
+        thresh = self.c * len(y) / 2
         for i in range(self.max_iter):
-            last_w = w.copy()
-            for j in range(n_features):
-                idx = np.arange(n_features) != j
-                partial_residual = y - X[:, idx] @ w[idx]
-                rho = X[:, j] @ partial_residual # correlation of resid with with left out term
-                z = X[:, j] @ X[:, j] # variance of Xj
+            max_step = 0.0
+            for j in range(len(w)):
+                z = G[j, j]
                 if z == 0:
-                    continue # keep w[j] as 0
-                w[j] = self._soft_threshold(rho, self.c / 2, z)
-            if np.abs(last_w - w).sum() < self.tol: # if not changing break
+                    continue
+                rho = Xy[j] - G[j] @ w + z * w[j]
+                new = self._soft_threshold(rho, thresh, z)
+                max_step = max(max_step, abs(new - w[j]))
+                w[j] = new
+            if max_step < self.tol:
                 break
-        self.n_iter_ = i+1
-        if self.n_iter_ == self.max_iter:
-            warn("Early stopping criteria not met at max_iter")
+        else:
+            if self.warn:
+                warn(f"Early stopping criteria not met at max_iter = {self.max_iter}", ConvergenceWarning)
+        self.n_iter_ = i + 1
+        return w
         return w
 
     @staticmethod
