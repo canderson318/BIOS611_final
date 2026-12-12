@@ -48,7 +48,9 @@ def ridgeline(draws, names, order=None, prob=0.95, height=1.5, color='C0', ref=0
         ax.fill_between(xs, base, base + dens, color=color, alpha=.25, lw=0, zorder=z)
         ax.fill_between(xs, base, base + dens, where=(xs >= lo) & (xs <= hi), color=color, alpha=.6, lw=0, zorder=z)
         ax.plot(xs, base + dens, color=color, lw=.8, zorder=z)
-        ax.plot(np.median(s), base, 'o', color='w', mec='k', zorder=len(order) + 1)
+        med   = np.median(s)
+        med_y = np.interp(med, xs, dens)                  # density height at the median (already scaled to `height`)
+        ax.vlines(med, base, base + med_y, color='w', ls='--', lw=1.2, zorder=len(order) + 1)
     ax.set_yticks(range(len(order)), order[::-1])
     if ref is not None:
         ax.axvline(ref, ls='--', color='grey', alpha=.5, zorder=0)

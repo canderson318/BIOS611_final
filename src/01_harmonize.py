@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 TZ = "America/Denver"
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path("/Users/canderson/Documents/school/BIOS6011/assignments/final")
 BASE = ROOT / "in" / "Takeout" / "Google Health"
 PA = BASE / "Physical Activity_GoogleData"
 HF = BASE / "Health Fitness Data_GoogleData"

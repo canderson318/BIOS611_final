@@ -34,8 +34,7 @@ class Lasso(RegressorMixin, BaseEstimator):
         """
         G, Xy = X.T @ X, X.T @ y
         w = np.zeros(len(G)) # starting values
-        # thresh = self.c / 2
-        thresh = self.c * len(y) / 2
+        thresh = self.c / 2          # objective is ||y-Xw||^2 + c||w||_1 (no 1/n), so no n here
         for i in range(self.max_iter):
             max_step = 0.0
             for j in range(len(w)):
@@ -52,7 +51,6 @@ class Lasso(RegressorMixin, BaseEstimator):
             if self.warn:
                 warn(f"Early stopping criteria not met at max_iter = {self.max_iter}", ConvergenceWarning)
         self.n_iter_ = i + 1
-        return w
         return w
 
     @staticmethod
