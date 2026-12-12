@@ -1,0 +1,60 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import stats
+
+
+def hdi_interval(draws, prob=0.95):
+    """Shortest interval containing `prob` of the draws (highest density interval)."""
+    s = np.sort(np.asarray(draws, float))
+    k = int(np.ceil(prob * len(s)))
+    w = s[k - 1:] - s[:len(s) - k + 1]
+    i = w.argmin()
+    return s[i], s[i + k - 1]
+
+
+def ridgeline(draws, names, order=None, prob=0.95, height=1.5, color='C0', ref=0,
+              title=None, figsize=None, ax=None):
+    """Ridgeline plot of bootstrap/posterior draws, one density per variable.
+    draws : (n_draws, p) array, column j holds draws for names[j]
+    names : list of p labels
+    order : labels top-to-bottom (default: the order in `names`)
+    prob  : mass of the shaded HDI
+    height: peak height of each ridge in row units (>1 overlaps neighbours)
+    ref   : x position of a dashed reference line (None to skip)
+    Shades the `prob` HDI darker, marks the median with a white point. Returns (fig, ax).
+    """
+    draws = np.asarray(draws, float)
+    names = list(names)
+    order = names if order is None else list(order)
+    lo_x, hi_x = draws.min(), draws.max()
+    pad = 0.05 * (hi_x - lo_x)
+    xs = np.linspace(lo_x - pad, hi_x + pad, 400)
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize or (8, 0.45 * len(order) + 1.5))
+    else:
+        fig = ax.figure
+    top = len(order) - 1
+    for k, n in enumerate(order):
+        s = draws[:, names.index(n)]
+        base = top - k                                          # first in `order` plotted at the top
+        z = k + 1                                               # lower rows drawn in front
+        lo, hi = hdi_interval(s, prob)
+        if s.std() > 0:
+            dens = stats.gaussian_kde(s)(xs)
+            dens = dens / dens.max() * height
+        else:                                                   # all draws identical (e.g. a lasso zero): no KDE
+            dens = np.zeros_like(xs)
+        ax.fill_between(xs, base, base + dens, color=color, alpha=.25, lw=0, zorder=z)
+        ax.fill_between(xs, base, base + dens, where=(xs >= lo) & (xs <= hi), color=color, alpha=.6, lw=0, zorder=z)
+        ax.plot(xs, base + dens, color=color, lw=.8, zorder=z)
+        ax.plot(np.median(s), base, 'o', color='w', mec='k', zorder=len(order) + 1)
+    ax.set_yticks(range(len(order)), order[::-1])
+    if ref is not None:
+        ax.axvline(ref, ls='--', color='grey', alpha=.5, zorder=0)
+    ax.set_title(title or f'{prob:.0%} HDI shaded, median point')
+    for sp in ['top', 'right', 'left']:
+        ax.spines[sp].set_visible(False)
+    ax.tick_params(axis='y', length=0)
+    fig.tight_layout()
+    return fig, ax

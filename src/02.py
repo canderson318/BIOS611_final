@@ -14,7 +14,6 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 # from matplotlib.lines import Line2D
 import seaborn as sns
-import arviz as az
 
 from sklearn.base import clone
 from sklearn.metrics.cluster import homogeneity_completeness_v_measure
@@ -31,6 +30,7 @@ from src.utils.plot_lm import *
 from src.utils.ridge import Ridge
 from src.utils.lasso import Lasso
 from src.utils.ols import OLS
+from src.utils.ridgeline import ridgeline
 
 # \\\
 # \\\
@@ -367,7 +367,7 @@ def lam_cv(model,grid,cv, par,**kwargs):
 specs = {
     'ridge': (Ridge, 'lam', np.geomspace(1e-5,1,100), {}),
     'lasso': (Lasso, 'c',   np.geomspace(1,150,100),  dict(max_iter=500, tol=1e-4)),
-    'ols': (OLS, None,  None, {}),
+    'ols': (OLS, None,  None, dict(n_iter = 300, learning_rate = np.geomspace(.001,.5,num = 300)[::-1]) ),
 }
 RESIDS = {}
 FITS = {}
@@ -402,21 +402,9 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
     B = B.sort_values("coef", ascending = False)
 
     boot = np.asarray(boot_B)                                   # (n_boot, p)
-    boot_med = pd.Series(np.median(boot, axis = 0),Z.columns,)
-    names = list(Z.columns)
-    dt = az.from_dict({'posterior': {n: boot[None, :, j] for j, n in enumerate(names)}})
-    pc = az.plot_ridge(dt, var_names=list(B.index[::-1]), combined=True, ridge_height=1.5,
-                    figure_kwargs={'figsize': (15, 0.45 * len(B) + 1.5)})
-    ax = pc.viz['edge'][B.index[0]].item().axes
-    hdi = az.hdi(dt, prob=0.95)                                 # DataTree; hdi[name] -> [lower, upper]
-    for j, n in enumerate(names):
-        y0 = pc.viz['variable_label'][n].item().get_position()[1]   # ridge baseline y
-        lo, hi = hdi[n].values
-        ax.hlines(y0, lo, hi, color='grey', lw=3, zorder=5)              # 95% HDI
-        ax.plot(np.median(boot_med.values[j]), y0, 'o', color='w', mec='k', zorder=6)  # median
-    ax.axvline(0, ls='--', color='grey', alpha=.5, zorder=0)
-    ax.set_title(f'Bootstrapped {name} coefficients (95% HDI)')
-    ax.figure.savefig(f'out/{name}_coef_boot_ridgeline.pdf', bbox_inches='tight')
+    fig, ax = ridgeline(boot, Z.columns, order=B.index, figsize=(15, 0.45 * len(B) + 1.5),
+                        title=f'Bootstrapped {name} coefficients (95% HDI shaded, median point)')
+    fig.savefig(f'out/{name}_coef_boot_ridgeline.pdf', bbox_inches='tight')
 
     if name == 'lasso':
         boot_sel = pd.Series((boot!=0).mean(0),Z.columns,)

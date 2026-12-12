@@ -52,7 +52,7 @@ def pipeline(mod,grid):
            GridSearchCV(mod, grid, scoring='neg_mean_absolute_error', cv= RepeatedKFold(n_splits=10, n_repeats=3, random_state=1), n_jobs=-1))
     return pipe
 
-args = zip([ OLS(),Ridge(),Lasso(),], [None,dict(lam = np.geomspace(.0001, 1, 100)), dict(c = np.geomspace(.1, 10, 100))])
+args = zip([ OLS(n_iter = 100,learning_rate=np.geomspace(0.001, .1, num = 1000)[::-1]),Ridge(),Lasso(),], [None,dict(lam = np.geomspace(.0001, 1, 100)), dict(c = np.geomspace(.1, 10, 100))])
 mods = [pipeline(mod,grid).fit(X,y) for mod,grid in args]
 
 coefs = np.array([mods[i].steps[1][1].best_estimator_.coef_ for i in range(1,3)])
@@ -76,3 +76,5 @@ plt.yticks(pos, X.columns[order])
 plt.ylim(-0.5, X.shape[1] - 0.5)
 plt.legend()
 plt.tight_layout()
+
+plt.figure().gca().plot(np.array(mods[0].steps[1][1].loss_)**2,'o-'); plt.xscale("log")
