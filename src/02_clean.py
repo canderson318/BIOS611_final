@@ -1,4 +1,4 @@
-"""Stage 2: feature curation + imputation.
+"""feature curation + imputation.
 
 in : out/daily_health.parquet   (from 01_harmonize.py)
 out: out/02.parquet             (numeric features, imputed, NOT standardized, plus `dow` and `sleep_observed`)

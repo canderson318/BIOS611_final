@@ -1,4 +1,4 @@
-"""Stage 3: SVD + feature clustering.
+"""SVD + feature clustering.
 
 in : out/02.parquet
 out: out/03.parquet               (02 columns + PC score columns PC0..PCk)

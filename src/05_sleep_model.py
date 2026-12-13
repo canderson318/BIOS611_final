@@ -1,13 +1,15 @@
-"""Stage 4: sleep-score models (OLS / ridge / lasso) on the cleaned, imputed daily data.
+"""sleep-score models (OLS / ridge / lasso) on the cleaned, imputed daily data.
 
 in : out/03.parquet
 out: figures in out/  (dow_sleep, point_leverage, *_residual, *_coef_boot_ridgeline, partial_resid_*_fit, ...)
 """
-import sys
 from pathlib import Path
+import os
+import sys
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 import matplotlib as mpl
 # mpl.use("Agg")
@@ -21,10 +23,15 @@ ROOT = Path("/Users/canderson/Documents/school/BIOS6011/assignments/final")
 
 OUT = ROOT / "out"
 sys.path.insert(0, str(ROOT))
+
 from src.utils.ridge import Ridge
 from src.utils.lasso import Lasso
 from src.utils.ols import OLS
 from src.utils.ridgeline import ridgeline
+from src.utils.variance_forward_selection import TotalVarianceForwardSelector
+from src.utils.plot_lm import *
+
+def find_feat(x):feats = d.columns[d.columns.str.contains(x)].to_list(); return feats
 
 # ——— load ———
 d = pd.read_parquet(OUT / "03.parquet")
@@ -41,9 +48,8 @@ sleep_start_summ = d_obs.groupby("dow")['sleep_start_hour'].describe().reset_ind
 sleep_start_summ['ME_est'] = 1.96 * (sleep_start_summ['std']/np.sqrt(sleep_start_summ['count']))
 sleep_start_summ['ME'] = sleep_start_summ['75%'] - sleep_start_summ['25%']
 
-fig, ax1 = plt.subplots()
+fig, ax1 = plt.subplots(figsize = (6,3))
 ax2 = ax1.twinx()
-# slight x offset so the two series don't overlap
 err_args = dict(fmt='d--', capsize=10, )
 x = np.arange(len(dur_summ.dow))
 off = 0.08
@@ -55,6 +61,7 @@ ax1.set_xticks(x, dur_summ.dow)
 ax1.set_ylabel('Sleep duration (hours)', color='C0')
 ax2.set_ylabel('Sleep start hour', color='C1')
 ax1.tick_params(axis='y', colors='C0')
+ax1.tick_params(axis='x', colors='C0',rotation = 45)
 ax2.tick_params(axis='y', colors='C1')
 ax1.set_title("Last night's sleep")
 ax1.legend([e1, e2], ['Duration', 'Start hour'], loc='upper left')
@@ -67,10 +74,22 @@ fig.savefig(OUT / 'dow_sleep.pdf', bbox_inches='tight')
 # \\\\
 # \\\\
 
+# look at most important features:
+var_sel = TotalVarianceForwardSelector(variance_thresh=.95)
+_ = var_sel.fit(d.select_dtypes('number').drop(columns = find_feat("PC")))
+
+var_feats = pd.Series(var_sel.explained_variance_ratio_,var_sel.get_feature_names_out()).sort_values(ascending = False)
+plt.figure(figsize = (10,3))
+var_feats.plot.bar()
+plt.tick_params(axis='x', labelsize=8)
+plt.setp(plt.gca().get_xticklabels(), rotation=45, ha='right', rotation_mode='anchor')
+plt.show()
+
+
 y_src = 'sleep_overall_score'
 y_name = y_src
 
-d_freq = d.asfreq('D')                      # full calendar, so a gap is NaN and not a misaligned neighbor
+d_freq = d.asfreq('D') # full calendar, so a gap is NaN and not a misaligned neighbor
 
 # ——— sleep block: the night that starts tonight (row d+1) → row d
 S = pd.DataFrame(index=d_freq.index)
@@ -85,19 +104,19 @@ S['total_sleep'] = d_freq['sleep_minutes_in_sleep_period'] / 60
 S['sleep_rate']  = S.hours / S.total_sleep # proportion of duration asleep
 S['sleep_start']  = d.sleep_start_hour
 S['sleep_end']  = d.sleep_end_hour
-# S['floors']  = d.floors_floors_max
-# S['stillness']  = d.micro_stillness_frac
 S[y_name]        = d_freq[y_src]
-S = S.shift(-1) # tonight's sleep, aligned to today's activity row
+
+# tonight's sleep, aligned to today's activity row
+S = S.shift(-1)
 
 # ——— activity block: today, no shift
 A = pd.DataFrame(index=d_freq.index)
 A['hours_exercise'] = d_freq.active_minutes_moderate_max / 60
-A['hr_zone']        = d_freq.hr_zone_vigorous_max_bpm.std()
+# A['hr_zone']        = d_freq.hr_zone_vigorous_max_bpm.std()
 
-A['calories']       = d_freq.calories_calories_max * d_freq.calories_in_heart_rate_zone_peak + d_freq.calories_in_heart_rate_zone_moderate
-A.loc[A.calories.eq(0), 'calories']= A.calories[A.calories.gt(0)].min()
-A['calories'] = np.sqrt(A.calories)
+# A['calories']       = d_freq.calories_calories_max * d_freq.calories_in_heart_rate_zone_peak + d_freq.calories_in_heart_rate_zone_moderate
+# A.loc[A.calories.eq(0), 'calories']= A.calories[A.calories.gt(0)].min()
+# A['calories'] = np.sqrt(A.calories)
 
 # ——— calendar: the activity day
 # cal = pd.concat([
@@ -109,7 +128,7 @@ cal = pd.DataFrame(index = d.index)
 F = pd.concat([S, A, cal], axis=1)
 
 D = F.dropna() # drops the last day (no tonight) and any gap
-D = D.loc[:, D.nunique() > 1]                         # drop constant columns
+D = D.loc[:, D.nunique() > 1]  # drop constant columns
 n,p = D.shape
 
 lev = np.diag(D.values @ np.linalg.inv(D.values.T @ D.values) @ D.values.T)
@@ -129,7 +148,7 @@ plt.tight_layout()
 plt.savefig(OUT / 'point_leverage.pdf')
 
 D=D.loc[lev<=thresh, :]
-stdz = lambda x: (x - x.mean()) / x.std(ddof = 0)                          # z-score; intercept ~ 0
+stdz = lambda x: (x - x.mean()) / x.std(ddof = 0)  # z-score; intercept ~ 0
 D = stdz(D)
 
 y = D[y_name].to_numpy()
@@ -139,36 +158,32 @@ x_names = Z.columns.to_list()
 # model,grid,cv, par,kwargs = model_cls, grid, cv, par,par_arg
 # kwargs.pop("c")
 
-def lam_cv(model,grid,cv, par,**kwargs):
+def lam_cv(model,grid,cv, par,X,Y,**kwargs):
     res = []
     for c in grid:
         a_res = []
-        for tr,te in cv.split(Z):
+        for tr,te in cv.split(X):
             mod = model(**{par: c},**kwargs)
-            mod.fit(Z.to_numpy()[tr,:],y[tr])
-            a_res.append(mod.score(Z.to_numpy()[te,:],y[te]))
+            mod.fit(X.to_numpy()[tr,:],Y[tr])
+            a_res.append(mod.score(X.to_numpy()[te,:],Y[te]))
         res.append(a_res)
     cv_res = pd.DataFrame(np.array(res), grid)
     cv_res_long = cv_res.reset_index(names = ['lam']).melt(id_vars = 'lam')
-
-
     lam_cv_summ = cv_res_long.groupby('lam')['value'].agg(['mean','median', 'std']).sort_values("median", ascending = False)
     best_lam = lam_cv_summ.index[0]
     print(lam_cv_summ.head(1))
     print(f"Best Lambda=",best_lam.round(4))
-
     plt.figure(figsize = (10,6))
     sns.lineplot(cv_res_long, x = 'lam', y = 'value', hue = 'variable', legend= False);
     plt.xscale('log')
     plt.axvline(best_lam, linestyle = '--', color = 'k')
-
     return best_lam
 
 # name: (class, penalty parameter, grid, other constructor args)
 specs = {
     'ridge': (Ridge, 'lam', np.geomspace(1e-5,2,100), {}),
     'lasso': (Lasso, 'c',   np.geomspace(1,150,100),  dict(max_iter=500, tol=1e-4)),
-    'ols': (OLS, None,  None, dict(n_iter = 300, learning_rate = np.geomspace(.001,.5,num = 300)[::-1]) ),
+    'ols': (OLS, None,  None, {} ),
 }
 RESIDS = {}
 FITS = {}
@@ -181,18 +196,13 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
     par_arg =  dict(kwargs)
 
     if par is not None:
-        par_arg[par] = lam_cv(model_cls, grid, cv, par, **par_arg)
-        plt.title(f'{name} CV R2')
-
-    if name == 'lasso':
-        par_arg['c'] = 10**1.5
+        par_arg[par] = lam_cv(model_cls, grid, cv, par, Z,y,**par_arg)
+        plt.title(f'{name} CV R2')  # if name == 'lasso':  #     par_arg['c'] = 10**1.5
     model = model_cls(**par_arg)
     _ = model.fit(Z,y)
     FITS[name] = model
     b0, B, R2 = model.intercept_, model.coef_, model.score(Z,y)
-    print(f"{name.title()} R2 =",np.round(R2,2))
-
-    # bootstrap
+    print(f"{name.title()} R2 =",np.round(R2,2))  # bootstrap
     def a_boot(model, rng):
         idx = rng.choice(len(Z),len(Z), replace = True)
         return model.fit(Z.to_numpy()[idx,:],y[idx]).coef_
@@ -205,7 +215,7 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
     B['me']= B.hi - B.lo
     B = B.sort_values("coef", ascending = False)
 
-    boot = np.asarray(boot_B)    # (n_boot, p)
+    boot = np.asarray(boot_B)  # (n_boot, p)
     BOOTS[name] = boot
     fig, ax = ridgeline(boot, Z.columns, order=B.index, figsize=(15, 0.45 * len(B) + 1.5),
                         title=f'Bootstrapped {name} coefficients (95% HDI shaded, median point)')
@@ -219,9 +229,7 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
         ax.axvline(0.5, linestyle = '--', color = 'grey', zorder = 0)
         ax.set_xlim((0,1))
         fig.tight_layout()
-        fig.savefig(OUT / f'{name}_selection_frequency.pdf')
-
-    # plot residuals
+        fig.savefig(OUT / f'{name}_selection_frequency.pdf')  # plot residuals
     resid = y - model.predict(Z)
     RESIDS[name] = resid
 
@@ -233,15 +241,7 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
     ax[0].axhline(mu, linestyle = '-', color = p.get_facecolor()[0], zorder = 0);
     ax[1].hist(x = resid, orientation = 'horizontal', alpha = .4)
     ax[0].axhline(0, linestyle = '--', color = 'gray', zorder = 0);
-    fig.figure.savefig(OUT / f'{name}_residual.pdf')
-
-    # d['resid'] = pd.Series(resid, Z.index)
-    # num = d.select_dtypes('number').drop(columns='resid')
-    # resid_corr = pd.DataFrame({
-          # 'rho': num.corrwith(d['resid'], method='spearman'),
-          # 'n':   num[d['resid'].notna()].count(),
-      # }).dropna(subset=['rho']).sort_values('rho', key=np.abs, ascending=False)
-    # print(resid_corr[resid_corr.n.ge(len(Z))].head(10))
+    fig.figure.savefig(OUT / f'{name}_residual.pdf')  # d['resid'] = pd.Series(resid, Z.index)  # num = d.select_dtypes('number').drop(columns='resid')  # resid_corr = pd.DataFrame({  # 'rho': num.corrwith(d['resid'], method='spearman'),  # 'n':   num[d['resid'].notna()].count(),  # }).dropna(subset=['rho']).sort_values('rho', key=np.abs, ascending=False)  # print(resid_corr[resid_corr.n.ge(len(Z))].head(10))
 
 
     fig,ax = plt.subplots(2,7,figsize = (30,10))
@@ -249,7 +249,7 @@ for name, (model_cls, par, grid, kwargs) in specs.items():
     for j, nm in enumerate(x_names):
           x  = Z[nm].to_numpy()
           xm = x.mean()
-          lin = model.coef_[j] * (x - xm)                       # linear partial effect at observed x
+          lin = model.coef_[j] * (x - xm)  # linear partial effect at observed x
           xs = np.array([x.min(), x.max()])
           AX[j].plot(x, lin + resid, 'o', alpha=.5, color='C1', label=f'{name} partial resid')
           AX[j].plot(xs, model.coef_[j] * (xs - xm), color='C1', ls='--', label=f'{name} fit')
@@ -270,5 +270,62 @@ for k,resid in RESIDS.items():
 ax[0].legend()
 fig.figure.savefig(OUT / 'residual.pdf')
 
-FITS['ols'].coef_
-FITS['ols'].
+# \\\
+# \\\
+# ——— Siginficance
+# \\\
+# # \\\
+
+# summ = FITS['ols'].summary()
+# summ.index = ['intercept'] + Z.columns.to_list()
+# summ['q'] = stats.false_discovery_control(summ.p, method = 'bh')
+
+name = "lasso"
+med = np.median(BOOTS[name],0)
+CI = np.quantile(BOOTS[name],[0.025, 0.975], axis = 0)
+ME = CI[1] - CI[0]
+mod_boot = pd.DataFrame(dict(median = med, ME = ME), Z.columns).sort_values('median')
+
+fig = plt.figure()
+fig.gca().axvline(0, color = 'grey', linestyle = '--')
+fig.gca().errorbar(y = mod_boot.index, x = mod_boot['median'], xerr = mod_boot.ME , fmt = 'D')
+fig.gca().set_title(f"{name.title()} Bootstrapped Coefficients")
+fig.savefig(OUT / f"{name}_boot_errbar.pdf")
+
+rng = np.random.default_rng(123)
+n_boots = 5000
+perm_coefs = np.array([clone(FITS[name]).fit(Z,y[rng.permutation(len(Z))]).coef_ for _ in range(n_boots)])
+perm_p = ((np.abs(perm_coefs) >= np.abs(FITS[name].coef_[None,:]) ).sum(0) + 1) / (n_boots+1)
+summary = pd.DataFrame(dict(
+    coef = np.r_[FITS[name].intercept_, FITS[name].coef_],
+    p= np.r_[1,perm_p]
+),  ['intercept'] + Z.columns.to_list())
+
+summary['q'] = stats.false_discovery_control(summary.p)
+summary.to_csv(OUT/f"{name}_perm_res.csv")
+
+from plotnine import *
+
+lim = max(np.abs(summary.coef.min()), np.abs(summary.coef.max()))
+
+np.random.seed(4)
+p = (
+    ggplot(data = summary.reset_index(), mapping = aes(x = 'coef', y = '-np.log10(q)', label = 'index'))
+    + geom_hline(yintercept = -np.log10(0.05),linetype = '--', color = 'grey')
+    + geom_vline(xintercept = 0,linetype = '--')
+    + geom_point()
+    + geom_text(adjust_text = {"arrowprops": {"arrowstyle": "-"}, "seed": 123})
+    + theme_bw()
+    + labs(y = "-log10(q)", x = 'Estimate', title= 'Lasso(sleep_score ~ features)')
+    + xlim((-lim, lim))
+    + theme(figure_size = (10,5), panel_grid = element_blank())
+)
+p.save(OUT/"lasso_volcano.pdf")
+
+cols = ['sleep_rate', 'hours']
+simple_mod = OLS().fit(Z[cols],y)
+summ = simple_mod.summary()
+summ.index = [summ.index[0]] + cols
+simple_mod.R2_adj_
+plt.scatter(Z.sleep_rate, y)
+plot_lm(Z.sleep_rate, y)

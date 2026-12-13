@@ -1,9 +1,9 @@
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin
-
+from scipy import stats
+import pandas as pd
 
 class OLS(BaseEstimator, RegressorMixin):
-    # def __init__(self):
 
     def fit(self, X, y):
         X = np.asarray(X, float)
@@ -27,6 +27,7 @@ class OLS(BaseEstimator, RegressorMixin):
         tss = yc @ yc # yc**2 .sum
         self.s2_ = rss / (self.n_ - self.p_)
         self.cov_coef_ = self.s2_ * A @ G @ A / np.outer(self.xsd_,self.xsd_)
+        self.se_intercept_ = np.sqrt(self.s2_ / self.n_ + self.xm_ @ self.cov_coef_ @ self.xm_)
         self.se_ = np.sqrt(np.diag(self.cov_coef_))
         self.R2_ = 1 - rss / tss
         self.R2_adj_ = 1 - (rss / (self.n_ - self.p_)) / (tss / (self.n_ - 1))
@@ -34,6 +35,15 @@ class OLS(BaseEstimator, RegressorMixin):
 
     def predict(self, X):
         return np.asarray(X, float).dot(self.coef_) + self.intercept_
+
+    def summary(self):
+        B = np.r_[self.intercept_,self.coef_]
+        SE = np.r_[self.se_intercept_, self.se_]
+        t = B / SE
+        p = stats.t.sf(np.abs(t), df = self.n_-1) * 2
+        summ = pd.DataFrame(dict(coef = B, se = SE, t =t, p = p))
+        summ.index = ['intercept'] + ["b"+str(i) for i in range(1,self.p_+1)]
+        return summ
 
 if __name__ == "__main__":
     import matplotlib.pyplot as plt
@@ -44,10 +54,8 @@ if __name__ == "__main__":
     w = rng.normal(size = 10)
     y = X.dot(w) + rng.normal(0,2,size = N)
     X,y = X-X.mean(0), y - y.mean(0)
-    mod = OLS(n_iter = 50, )
-    _ = mod.set_params(learning_rate = np.geomspace(.001,.5,num = mod.n_iter)[::-1])
+    mod = OLS()
+    _ = mod.set_params()
     _ = mod.fit(X,y)
     mod.score(X,y)
-
-    plt.figure().gca().plot(mod.loss_, '.-'); plt.xscale("log"); plt.yscale("linear")
-    plt.figure().gca().scatter(y, mod.predict(X)); plt.axline((0,0), slope = 1, linestyle = '--', color = 'grey', zorder = 0)
+    mod.summary()
