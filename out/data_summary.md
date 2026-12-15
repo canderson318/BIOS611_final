@@ -9,41 +9,41 @@ Mean = 82.63 \
 Median = 83.74 \
 Standard Deviation = 4.99 \
 95%CI = (70.27, 90.75) \
-Min/Max = 64.77/90.90 \
+Min/Max = (64.77, 90.9) \
 ## Sleep Start/End Time 
 **Sleep Start** \
 Mean = 23.55 \
 Median = 23.62 \
 Standard Deviation = 0.85 \
 95%CI = (21.88, 25.07) \
-Min/Max = 21.28/25.85 \
+Min/Max = (21.28, 25.85) \
 **Sleep End** \
 Mean = 7.63 \
 Median = 7.67 \
 Standard Deviation = 1.13 \
 95%CI = (5.63, 9.61) \
-Min/Max = 1.48/10.75 \
+Min/Max = (1.48, 10.75) \
 ## Duration1 
-Mean = 453.10 \
-Median = 447.00 \
+Mean = 453.1 \
+Median = 447.0 \
 Standard Deviation = 64.37 \
-95%CI = (318.50, 589.50) \
-Min/Max = 184.00/614.00 \
+95%CI = (318.5, 589.5) \
+Min/Max = (184.0, 614.0) \
 ## Duration2 
 Mean = 453.37 \
-Median = 447.00 \
+Median = 447.0 \
 Standard Deviation = 64.73 \
-95%CI = (318.50, 589.50) \
-Min/Max = 184.00/614.00 \
+95%CI = (318.5, 589.5) \
+Min/Max = (184.0, 614.0) \
 ## Percentage REM 
 Mean = 22.67 \
 Median = 23.42 \
 Standard Deviation = 4.44 \
 95%CI = (13.23, 29.82) \
-Min/Max = 6.39/35.01 
+Min/Max = (6.39, 35.01) \
 ## Minutes Deep 
 Mean = 69.86 \
-Median = 71.00 \
+Median = 71.0 \
 Standard Deviation = 21.21 \
-95%CI = (19.00, 105.00) \
-Min/Max = 1.00/108.00 \
+95%CI = (19.0, 105.0) \
+Min/Max = (1.0, 108.0) \

@@ -1,0 +1,27 @@
+{
+    "Estimate": {
+        "intercept": 0.0,
+        "hours_deep": 0.298,
+        "hours_hrbr": 0.478,
+        "sleep_rate": 0.544
+    },
+    "SE": {
+        "intercept": 0.05,
+        "hours_deep": 0.053,
+        "hours_hrbr": 0.052,
+        "sleep_rate": 0.051
+    },
+    "t": {
+        "intercept": 0.0,
+        "hours_deep": 5.622,
+        "hours_hrbr": 9.168,
+        "sleep_rate": 10.665
+    },
+    "p": {
+        "intercept": 1.0,
+        "hours_deep": 0.0,
+        "hours_hrbr": 0.0,
+        "sleep_rate": 0.0
+    },
+    "Adjusted R2": 0.758
+}

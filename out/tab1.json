@@ -1,0 +1,43 @@
+{
+    "Number Days": 101,
+    "Days With Sleep Data": 93,
+    "Sleep Duration": {
+        "Mean": 453.1,
+        "Median": 447.0,
+        "Standard Deviation": 64.37,
+        "95%CI": [
+            318.5,
+            589.5
+        ],
+        "Min/Max": [
+            184.0,
+            614.0
+        ]
+    },
+    "Sleep Start Hour": {
+        "Mean": 23.55,
+        "Median": 23.62,
+        "Standard Deviation": 0.85,
+        "95%CI": [
+            21.88,
+            25.07
+        ],
+        "Min/Max": [
+            21.28,
+            25.85
+        ]
+    },
+    "Sleep End Hour": {
+        "Mean": 7.63,
+        "Median": 7.67,
+        "Standard Deviation": 1.13,
+        "95%CI": [
+            5.63,
+            9.61
+        ],
+        "Min/Max": [
+            1.48,
+            10.75
+        ]
+    }
+}

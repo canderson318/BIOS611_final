@@ -1,0 +1,371 @@
+BIOS 6611 Final Project
+Due by Monday, December 14, by 11:59 pm in Canvas (grace period does not apply)
+
+The Overview
+This project is intended to give you hands-on experience with a topic that you will choose from the list of
+six below that involve analysis of data from actual studies. Alternatively, if you have a topic or dataset of
+interest, you can email/talk with Eleanor about using that for your project instead.
+For your chosen topic, you’ll prepare a 3-page summary (strict maximum; single spaced; at least 1 figure
+and the “Table 1” must be in the 3-page limit; references can extend beyond the 3-page limit) in the form
+of a brief scientific report. An example outline with potential lengths for different sections for the
+scientific report is given on page three of this document.
+The rubric that will be used for grading available on the Canvas Final Project assignment, and is listed out
+on page three of this document
+The six available datasets have brief descriptions at the end of the document and in separate files, but
+come from either UCD studies or real studies with data contributed by the American Statistical
+Association’s Teaching Statistics in the Health Sciences (TSHS) Section:
+UCD Datasets:
+ Parkinson’s Exercise Trial
+ Mole Development in Colorado Kids
+TSHS Datasets:
+ Colorectal Cancer: Seasonal Effect and Vitamin D Study
+ Surgery Timing and Outcomes
+ Prostatectomy and Blood Transfusion
+ Licorice Gargle for Thoracic Surgery
+
+Analysis of a UCD/TSHS Dataset
+Using one of the six provided datasets, you’ll formulate one research question, develop an analytic plan to
+address the question, and present the results and interpret them.
+The UCD datasets have the file names, variable names, and descriptions at the end of this document. The
+TSHS datasets have their own PDFs with background and study variables. Each of the data analysis
+projects has its own subsection on the Canvas page for the Final Project. On Canvas, you will find the
+data and the resources available for each project. You can use either R or SAS, or some of each, to
+conduct your analysis.
+Develop one question and analyze data to answer it
+The resource material for each project will give you an idea of the potential relationships among the
+variables included. Use those materials to develop one question that could be answered with the data you
+have.
+Many of these datasets include longitudinal data. If you choose to use longitudinal data you should
+choose two time points of your choice to compare (e.g., baseline and 1 year) or examine a cross-sectional
+relationship (e.g., association at baseline). You will learn to work with the longitudinal data in detail next
+semester. For now, you will use methods appropriate for uncorrelated data, e.g. by taking differences and
+treating the difference as the outcome of interest.
+Your project must include the following aspects:
+
+
+Apply resampling to understand sampling variability of parameters of interest or to
+calculate a permutation test p-value
+You should investigate and summarize the bootstrap sampling distribution of at least one
+parameter estimate of interest related to your study question or calculate the permutation test pvalue for your comparison.
+
+
+
+Apply Reproducible Research (RR) principles for reporting
+In addition to the 3-page summary, you should include a brief Appendix with the R or SAS code
+that you used to perform the analysis. This will ensure that anyone looking at your analysis and
+summary will be able to know exactly what you did.
+Be sure to: Comment your code, attach useful names to any variables you create and analyze, and
+attach labels to variable values using formats.
+
+2
+
+Outline of Brief Scientific Report
+
+
+
+
+
+
+
+
+
+
+
+Abstract – 0.2 page
+Introduction with brief background – 0.5 page
+Question or hypothesis – 0.125 page
+Materials and Methods – 0.25 page
+Analysis Plan – 0.25 page
+Results – 1.25 page
+o “Table 1”
+o Descriptive or other plot(s)
+o Analytic results table
+Discussion and Conclusion – 0.375 page
+o Include limitations
+References (not included in 3-page limit)
+Appendix for Reproducible Research Goal (not included in 3-page limit):
+o SAS or R code
+
+Grading Rubric
+Criteria
+Technical Requirements
+Scientific Writing
+
+Points
+5
+5
+
+Abstract
+Introduction/Background
+Question/Hypothesis Clearly
+Stated
+Materials/Methods Section
+
+5
+5
+5
+
+Statistical Analyses/Statistical
+Methods Section
+Results: Table 1
+
+10
+
+Results: Figure
+
+10
+
+Results: Analytic Results
+Discussion/Conclusion:
+Interpretation of Results
+
+5
+10
+
+Discussion/Conclusion:
+Limitations
+References
+
+5
+
+Bootstrap/Permutation/Other
+Specialized Test
+Reproducible Research
+Principles
+
+10
+
+5
+
+5
+
+5
+
+10
+
+Details
+Length (2.5-3 pages), single spacing, name, etc.
+More formal scientific writing style, not informal or
+casual writing
+Describes the problem, data, and result(s)
+Including brief background of project/data
+Clearly state the specific question being examined in
+your analysis
+Describe the study or data set, how was it collected, if
+randomization was stratified, etc.
+Describe the statistical methods used, level of
+significance, software used and version, etc.
+Table 1 summarizing the data included with
+informative title and labels, good formatting
+At least one "publication-ready" figure is included (i.e.,
+informative title/labels), referenced in the paper
+Summary of the results of the analysis
+Results interpreted in the context of the problem (i.e.,
+analytic results presented previously, then possible
+relationships or causes discussed here)
+Address the limitations of the analysis, data, etc.
+References included with proper formatting (any style
+is acceptable as long as you are consistent)
+A bootstrap or permutation test was implemented,
+interpretation of the results, correct coding.
+R code for all results clearly presented, with good
+commenting and seed clearly set. Should be able to
+easily run and get the same results as the project.
+
+3
+
+Additional Resources
+Several additional resources are available under the Final Project assignment in Canvas – I have outlined
+them below:
+ RMD shell
+o An Rmarkdown shell that you can use to create your report
+o Note: you don’t have to use Rmarkdown for your report – I just provide this to help if
+you are using it
+ Various papers about writing scientific reports
+o AJPH example of a brief report
+o Amstat – Tips on writing results for a scientific paper
+o Guidelines for a useful Table 1
+
+4
+
+Descriptions of Datasets
+1. UCD Data Analysis Project – A Randomized Clinical Trial of Exercise in Early to MidStage Parkinson’s Disease
+Lead Investigator: Margaret Schenkman PhD
+Data are in a .csv file: PD Exercise RCT Selected Secondary Outcomes - Wide.csv
+Summary:
+121 participants randomized into one of 3 exercise groups
+33 variables
+Repeated outcomes: Baseline (0 months), 4 Months, 10 Months, 16 Months; some
+missing data; suffix for outcome measures below denotes when the measure was taken
+Data Dictionary:
+Variable/Field Name
+Participant
+Group
+Gender
+Age
+YearsDx
+HYStage0, HYStage4, HYStage10, HYStage16
+FiveM_Wk0, FiveM_Wk4, FiveM_Wk10,
+FiveM_Wk16
+FiveM_Tm0, FiveM_Tm4, FiveM_Tm10,
+FiveM_Tm16
+TUG0, TUG4, TUG10, TUG16
+UPDRS0, UPDRS4, UPDRS10, UPDRS16
+SixMn_Wk0, SixMn_Wk4, SixMn_Wk10,
+SixMn_Wk16
+LEDD0, LEDD4, LEDD10, LEDD16
+
+Label/Attributes
+id number
+4 = Home Exercise
+5 = Flexibility, Balance, and Functional Training
+6 = Aerobic Conditioning
+1 = Male
+2 = Female
+years
+Years with PD
+Hoehn and Yahr stage of PD – scale from 1
+(lowest) to 4 (worst) in increments of 0.5 at
+baseline, 4, 10, and 16 months
+Five meter walk in number of steps at baseline, 4,
+10, and 16 months
+Five meter walk in seconds at baseline, 4, 10, and
+16 months
+Timed Up and Go in seconds at baseline, 4, 10,
+and 16 months
+Total score on UPDRS (see scale information in
+resource document) at baseline, 4, 10, and 16
+months
+Six Minute Walk in meters at baseline, 4, 10, and
+16 months
+Levodopa equivalents (mg/day) (commonly
+prescribed medication for PD) at baseline, 4, 10,
+and 16 months
+
+Additional Resources:
+UPDRS,H&Y, S & E_MedEl_tool.doc
+UPDRS Background Paper.pdf
+Schenkman at al 2012 PTJ Exercise Early MidStage PD 16 Month RCT.pdf
+
+5
+
+2. UCD Data Analysis Project - Mole Count Study in Colorado Children
+Lead Investigator: Lori Crane PhD
+Data are in an Excel spreadsheet: Mole Count Data 2004-2008.xls
+Summary:
+472 children age 6 followed from baseline to age 10
+15 variables
+Longitudinal study of mole development over five years
+Data Dictionary:
+Variable/Field Name
+Respondent Code Number
+oca2 status
+
+Label/Attributes
+id number
+0 = gg
+1 = ga
+2 = aa
+9 = missing
+1 = Female
+2 = Male
+0 = No
+1 = Yes
+Number of moles in 2004
+Number of moles in 2005
+Number of moles in 2006
+Number of moles in 2007
+Number of moles in 2008
+1 = blue, green or combo
+2 = light/dark brown
+3 = hazel
+Skin color based on a continuous score, higher is
+darker
+1 = blonde
+2 = red
+3 = brown
+4 = black
+Total number of waterside vacations from birth
+through 2005
+Total number of waterside vacations from birth
+through 2006
+Total number of waterside vacations from birth
+through 2007
+
+gender
+Hispanic
+molecount2004
+molecount2005
+molecount2006
+molecount2007
+molecount2008
+eyecolor
+baseskincolor
+haircolor
+
+number vacs birth thru 2005
+number vacs birth thru 2006
+number vacs birth thru 2007
+Additional Resources:
+
+Mole Study R01 July 2009 Draft.doc
+Crane et al. 2009 – Nevus development in children (pdf)
+Pettijohn et al. 2009 – Waterside vacations and nevus development (pdf)
+Crane et al 2012 AJPM Mailed Intervention Sun Prot Children RCT (pdf)
+
+6
+
+3. TSHS Data Analysis Project – Colorectal Cancer and Seasonal Effect
+Data are in a .csv file: Seasonal_Effect.csv
+Summary:
+Prospective cohort study
+2919 participants divided into seasons (spring, summer, fall, winter)
+14 variables
+Repeated outcomes: none
+Additional Resources:
+Data dictionary: SeasonalEffect_dictionary.pdf
+Introduction/Background: SeasonalEffect_Introduction.pdf
+4. TSHS Data Analysis Project – Surgery Timing and Outcomes
+Data are in a .csv file: Surgery_Timing.csv
+Summary:
+Retrospective cohort study
+32001 participants
+25 variables
+Repeated outcomes: none
+Additional Resources:
+Data dictionary: Surgery Timing Data Dictionary.pdf
+Introduction/Background: Surgery Timing Dataset Introduction.pdf
+Published Paper: Sessler et al., “Operation Timing and 30-Day Mortality After Elective
+General Surgery” (pdf)
+5. TSHS Data Analysis Project – Prostatectomy and Blood Transfusion
+Data are in a .csv file: Blood_Storage.csv
+Summary:
+Retrospective cohort study
+316 participants
+20 variables
+Repeated outcomes: none
+Additional Resources:
+Data dictionary: Blood Storage Data Dictionary.pdf
+Introduction/Background: Blood Storage Dataset Introduction.pdf
+Published Paper: Cata et al., “Blood Storage Duration and Biochemical Recurrence of
+Cancer After Radical Prostatectomy” (pdf)
+
+7
+
+6. TSHS Data Analysis Project – Licorice Gargle for Thoracic Surgery
+Data are in a .csv file: Licorice_Gargle.csv
+Summary:
+Randomized control trial
+236 participants divided into seasons (spring, summer, fall, winter)
+19 variables
+Repeated outcomes: none
+Additional Resources:
+Data dictionary: Licorice Gargle Data Dictionary.pdf
+Introduction/Background: Licorice Gargle Dataset Introduction.pdf
+Published Paper: Ruetzler et al., “A Randomized, Double-Blind Comparison of Licorice
+Versus Sugar-Water Gargle for Prevention of Postoperative Sore Throat and
+Postextubation Coughing” (pdf)
+
+8
+
+

@@ -6,6 +6,7 @@ import pandas as pd
 class OLS(BaseEstimator, RegressorMixin):
 
     def fit(self, X, y):
+        self.x_names_ = X.columns.to_list() if isinstance(X, pd.DataFrame) else [i for i in range(X.shape[1])]
         X = np.asarray(X, float)
         y = np.asarray(y, float)
         self.n_, self.p_ = X.shape
@@ -41,8 +42,7 @@ class OLS(BaseEstimator, RegressorMixin):
         SE = np.r_[self.se_intercept_, self.se_]
         t = B / SE
         p = stats.t.sf(np.abs(t), df = self.n_-1) * 2
-        summ = pd.DataFrame(dict(coef = B, se = SE, t =t, p = p))
-        summ.index = ['intercept'] + ["b"+str(i) for i in range(1,self.p_+1)]
+        summ = pd.DataFrame(dict(coef = B, se = SE, t =t, p = p),  ['intercept'] + self.x_names_)
         return summ
 
 if __name__ == "__main__":
