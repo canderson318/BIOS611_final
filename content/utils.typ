@@ -1,17 +1,17 @@
 
 
 #let conf(doc) = {
-	import "@preview/zebraw:0.6.1": *
-	show: zebraw
+  import "@preview/zebraw:0.6.1": *
+  show: zebraw
   ////////////////////
   // Document Settings
   ////////////////////
-  let fntsz = 11pt
-  let after =fntsz
+  let fntsz = 12pt
+  let after = fntsz
   set page(margin: .5in, width: 8.5in, height: 11in, numbering: "1")
   set columns(gutter: fntsz)
   set text(font: "Georgia", size: fntsz)
-  set par(leading:  0.45em, spacing: 0.45em, justify: true)
+  set par(leading: 0.45em, spacing: 0.45em, justify: true)
 
   ////////////////
   // Set Defaults
@@ -34,7 +34,7 @@
 
   show link: it => {
     // set text(blue)
-    set text(black, weight:"bold")
+    set text(black, weight: "bold")
     it
   }
 
