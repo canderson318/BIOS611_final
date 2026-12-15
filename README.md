@@ -2,7 +2,7 @@
 
 BIOS 6611 final project. A one-person study of a wearable's sleep score: what it is made of, and which daily activity and physiology measures go with better sleep.
 
-Report source: `content/main.typ` (Typst). Compile with `cd content && typst compile --root .. main.typ`.
+Report [here](content/main.pdf).
 
 ## Relevance
 
